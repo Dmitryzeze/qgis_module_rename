@@ -277,3 +277,17 @@ def test_unsupported_filegdb_field_name_rejected(tmp_path, field_name):
     assert QgsVectorLayer(uri, "roads", "ogr").fields().names() == fields
     assert rename_features(layer, "fclass", "Название", {"gis_transport_free": "Автодорога"}).updated == 2
     assert "Название" in QgsVectorLayer(uri, "roads", "ogr").fields().names()
+
+
+def test_shapefile_field_name_outside_file_encoding_rejected(tmp_path):
+    from qgis.core import QgsCoordinateTransformContext, QgsVectorFileWriter
+
+    options = QgsVectorFileWriter.SaveVectorOptions()
+    options.driverName = "ESRI Shapefile"
+    options.fileEncoding = "ISO-8859-1"
+    path = str(tmp_path / "roads.shp")
+    QgsVectorFileWriter.writeAsVectorFormatV3(make_layer(), path, QgsCoordinateTransformContext(), options)
+    layer = QgsVectorLayer(path, "roads", "ogr")
+    with pytest.raises(RuntimeError):
+        rename_features(layer, "fclass", "Название", {"gis_transport_free": "Автодорога"})
+    assert QgsVectorLayer(path, "roads", "ogr").fields().names() == ["fclass"]

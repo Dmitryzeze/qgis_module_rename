@@ -83,6 +83,17 @@ def _encoded_length(text, encoding):
         return len(text.encode("utf-8"))
 
 
+def _encodable(text, encoding):
+    """False only when the encoding is known and cannot represent `text`."""
+    try:
+        text.encode(encoding or "utf-8")
+    except UnicodeEncodeError:
+        return False
+    except LookupError:
+        pass
+    return True
+
+
 _FILEGDB_RESERVED = set(
     "OBJECTID ADD ALTER AND BETWEEN BY COLUMN CREATE DELETE DROP EXISTS FOR FROM GROUP IN INSERT "
     "INTO IS LIKE NOT NULL OR ORDER SELECT SET TABLE UPDATE VALUES WHERE".split()
@@ -97,6 +108,10 @@ def _check_new_field_name(layer, name):
             raise RuntimeError("Имя поля в Shapefile не может быть длиннее 10 символов: «{}»".format(name))
         if ":" in name:
             raise RuntimeError("Имя поля в Shapefile не может содержать «:»: «{}»".format(name))
+        if not _encodable(name, provider.encoding()):
+            raise RuntimeError(
+                "Имя поля «{}» нельзя записать в кодировке Shapefile {}".format(name, provider.encoding())
+            )
     elif provider.storageType() == "MapInfo File" and not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,30}", name):
         raise RuntimeError(
             "Имя поля в MapInfo TAB может содержать только латинские буквы, цифры и «_», "
