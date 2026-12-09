@@ -257,3 +257,23 @@ def test_unsupported_mapinfo_field_name_rejected(tmp_path, field_name):
         rename_features(layer, "fclass", field_name, {"gis_transport_free": "Автодорога"})
     assert QgsVectorLayer(path, "roads", "ogr").fields().names() == ["fclass"]
     assert rename_features(layer, "fclass", "n" * 31, {"gis_transport_free": "Автодорога"}).updated == 2
+
+
+@pytest.mark.parametrize("field_name", ["name en", "1name", "select", "n" * 65])
+def test_unsupported_filegdb_field_name_rejected(tmp_path, field_name):
+    from qgis.core import QgsCoordinateTransformContext, QgsVectorFileWriter
+
+    options = QgsVectorFileWriter.SaveVectorOptions()
+    options.driverName = "OpenFileGDB"
+    options.layerName = "roads"
+    path = str(tmp_path / "roads.gdb")
+    QgsVectorFileWriter.writeAsVectorFormatV3(make_layer(), path, QgsCoordinateTransformContext(), options)
+    uri = path + "|layername=roads"
+    layer = QgsVectorLayer(uri, "roads", "ogr")
+    assert layer.dataProvider().storageType() == "OpenFileGDB"
+    fields = layer.fields().names()
+    with pytest.raises(RuntimeError):
+        rename_features(layer, "fclass", field_name, {"gis_transport_free": "Автодорога"})
+    assert QgsVectorLayer(uri, "roads", "ogr").fields().names() == fields
+    assert rename_features(layer, "fclass", "Название", {"gis_transport_free": "Автодорога"}).updated == 2
+    assert "Название" in QgsVectorLayer(uri, "roads", "ogr").fields().names()

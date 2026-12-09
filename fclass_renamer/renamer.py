@@ -83,6 +83,12 @@ def _encoded_length(text, encoding):
         return len(text.encode("utf-8"))
 
 
+_FILEGDB_RESERVED = set(
+    "OBJECTID ADD ALTER AND BETWEEN BY COLUMN CREATE DELETE DROP EXISTS FOR FROM GROUP IN INSERT "
+    "INTO IS LIKE NOT NULL OR ORDER SELECT SET TABLE UPDATE VALUES WHERE".split()
+)
+
+
 def _check_new_field_name(layer, name):
     """Rejects names the provider would silently rewrite when creating the field."""
     provider = layer.dataProvider()
@@ -96,6 +102,14 @@ def _check_new_field_name(layer, name):
             "Имя поля в MapInfo TAB может содержать только латинские буквы, цифры и «_», "
             "не начинаться с цифры "
             "и быть не длиннее 31 символа: «{}»".format(name)
+        )
+    elif provider.storageType() in ("OpenFileGDB", "FileGDB") and (
+        not re.fullmatch(r"(?!\d)\w{1,64}", name) or name.upper() in _FILEGDB_RESERVED
+    ):
+        raise RuntimeError(
+            "Имя поля в File Geodatabase может содержать только буквы, цифры и «_», "
+            "не начинаться с цифры, быть не длиннее 64 символов и не совпадать "
+            "с зарезервированным словом: «{}»".format(name)
         )
     elif provider.name() == "postgres" and len(name.encode("utf-8")) > 63:
         raise RuntimeError("Имя поля в PostgreSQL не может быть длиннее 63 байт: «{}»".format(name))
