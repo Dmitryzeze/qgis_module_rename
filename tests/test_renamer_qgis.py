@@ -115,3 +115,33 @@ def test_null_class_is_never_mapped():
     result = rename_features(layer, "fclass", "name", {"NULL": "x", "None": "y"})
     assert result.updated == 0
     assert result.unmapped_values == {"gis_transport_free", "gis_roads_free"}
+
+
+def test_boolean_target_field_raises():
+    layer = make_layer("field=fclass:string&field=name:boolean")
+    with pytest.raises(RuntimeError):
+        rename_features(layer, "fclass", "name", {"gis_transport_free": "Автодорога"})
+
+
+def test_single_undo_removes_created_field():
+    layer = make_layer()
+    layer.startEditing()
+    rename_features(layer, "fclass", "name", {"gis_transport_free": "Автодорога"})
+    assert "name" in layer.fields().names()
+    layer.undoStack().undo()
+    assert layer.fields().names() == ["fclass"]
+    layer.rollBack()
+
+
+def test_long_shapefile_field_name_rejected(tmp_path):
+    from qgis.core import QgsCoordinateTransformContext, QgsVectorFileWriter
+
+    options = QgsVectorFileWriter.SaveVectorOptions()
+    options.driverName = "ESRI Shapefile"
+    path = str(tmp_path / "roads.shp")
+    QgsVectorFileWriter.writeAsVectorFormatV3(make_layer(), path, QgsCoordinateTransformContext(), options)
+    layer = QgsVectorLayer(path, "roads", "ogr")
+    assert layer.isValid()
+    with pytest.raises(RuntimeError):
+        rename_features(layer, "fclass", "very_long_name", {"gis_transport_free": "Автодорога"})
+    assert QgsVectorLayer(path, "roads", "ogr").fields().names() == ["fclass"]
