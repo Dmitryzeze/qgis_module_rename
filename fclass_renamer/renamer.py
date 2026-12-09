@@ -89,6 +89,8 @@ def rename_features(
     try:
         dst_idx = layer.fields().indexFromName(target_field)
         if dst_idx < 0:
+            if layer.dataProvider().storageType() == "ESRI Shapefile" and len(target_field.encode("utf-8")) > 10:
+                raise RuntimeError("Имя поля в Shapefile не может быть длиннее 10 символов: «{}»".format(target_field))
             if not layer.addAttribute(_string_field(target_field, field_length)):
                 raise RuntimeError("Не удалось создать поле «{}»".format(target_field))
             layer.updateFields()
