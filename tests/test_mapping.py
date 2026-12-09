@@ -45,3 +45,13 @@ def test_null_name_in_json_is_blank(tmp_path):
     loaded = mapping.load_mapping(str(path))
     assert loaded == {"gis_transport_free": ""}
     assert mapping.build_lookup(loaded) == {}
+
+
+def test_conflicting_names_after_normalisation_raise():
+    import pytest
+
+    data = {"Gis_Transport_Free": "Автодорога", "gis_transport_free": "Дорога"}
+    with pytest.raises(ValueError):
+        mapping.build_lookup(data, case_sensitive=False)
+    assert len(mapping.build_lookup(data)) == 2
+    assert mapping.build_lookup({"A": "x", "a": "x"}, case_sensitive=False) == {"a": "x"}

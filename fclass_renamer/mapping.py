@@ -24,14 +24,18 @@ def default_mapping():
 def build_lookup(mapping, case_sensitive=True):
     """Prepares the mapping for lookups: keys are stripped and optionally lower-cased.
 
-    Entries with an empty key or an empty new name are ignored.
+    Entries with an empty key or an empty new name are ignored. Raises ValueError when
+    two keys become equal after normalisation but have different new names.
     """
     lookup = {}
     for key, value in mapping.items():
         key = str(key).strip()
         if not key or not str(value).strip():
             continue
-        lookup[key if case_sensitive else key.lower()] = value
+        lookup_key = key if case_sensitive else key.lower()
+        if lookup.get(lookup_key, value) != value:
+            raise ValueError("Для значения «{}» заданы разные имена: «{}» и «{}»".format(key, lookup[lookup_key], value))
+        lookup[lookup_key] = value
     return lookup
 
 
