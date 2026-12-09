@@ -1,4 +1,4 @@
-from qgis.core import Qgis, QgsFeatureRequest, QgsField
+from qgis.core import Qgis, QgsFeatureRequest, QgsField, QgsFields
 
 from .mapping import build_lookup, resolve_name
 
@@ -12,6 +12,15 @@ def _string_field(name, length):
         from qgis.PyQt.QtCore import QVariant
 
         return QgsField(name, QVariant.String, len=length)
+
+
+def _is_own_field(layer, idx):
+    """True for fields stored in the layer itself (not joined, virtual or auxiliary)."""
+    try:
+        own = (Qgis.FieldOrigin.Provider, Qgis.FieldOrigin.Edit)
+    except AttributeError:
+        own = (QgsFields.OriginProvider, QgsFields.OriginEdit)
+    return layer.fields().fieldOrigin(idx) in own
 
 
 class RenameResult:
@@ -60,6 +69,8 @@ def rename_features(
             layer.updateFields()
             dst_idx = layer.fields().lookupField(target_field)
             src_idx = layer.fields().lookupField(source_field)
+        elif not _is_own_field(layer, dst_idx):
+            raise RuntimeError("Поле «{}» присоединённое или виртуальное, запись в него невозможна".format(target_field))
 
         request = QgsFeatureRequest()
         try:
