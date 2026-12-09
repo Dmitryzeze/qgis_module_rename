@@ -3,15 +3,24 @@ from qgis.core import Qgis, QgsFeatureRequest, QgsField, QgsFields
 from .mapping import build_lookup, resolve_name
 
 
-def _string_field(name, length):
+def _string_field(layer, name, length):
     try:
         from qgis.PyQt.QtCore import QMetaType
 
-        return QgsField(name, QMetaType.Type.QString, len=length)
+        field = QgsField(name, QMetaType.Type.QString, len=length)
     except (ImportError, AttributeError, TypeError):
         from qgis.PyQt.QtCore import QVariant
 
-        return QgsField(name, QVariant.String, len=length)
+        field = QgsField(name, QVariant.String, len=length)
+    type_names = [t.mTypeName for t in layer.dataProvider().nativeTypes() if t.mType in _string_types()]
+    for preferred in ("varchar", "string", "text"):
+        if preferred in type_names:
+            field.setTypeName(preferred)
+            break
+    else:
+        if type_names:
+            field.setTypeName(type_names[0])
+    return field
 
 
 def _is_own_field(layer, idx):
@@ -23,7 +32,7 @@ def _is_own_field(layer, idx):
     return layer.fields().fieldOrigin(idx) in own
 
 
-def _is_string_field(field):
+def _string_types():
     string_types = []
     try:
         from qgis.PyQt.QtCore import QMetaType
@@ -37,7 +46,11 @@ def _is_string_field(field):
         string_types.append(QVariant.String)
     except (ImportError, AttributeError):
         pass
-    return field.type() in string_types
+    return string_types
+
+
+def _is_string_field(field):
+    return field.type() in _string_types()
 
 
 def _is_null(value):
@@ -90,7 +103,7 @@ def _prepare_target(layer, source_field, target_field, field_length):
                 raise RuntimeError("Имя поля в Shapefile не может быть длиннее 10 символов: «{}»".format(target_field))
             if ":" in target_field:
                 raise RuntimeError("Имя поля в Shapefile не может содержать «:»: «{}»".format(target_field))
-        if not layer.addAttribute(_string_field(target_field, field_length)):
+        if not layer.addAttribute(_string_field(layer, target_field, field_length)):
             raise RuntimeError("Не удалось создать поле «{}»".format(target_field))
         layer.updateFields()
         dst_idx = _field_index(layer.fields(), target_field)

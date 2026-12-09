@@ -191,3 +191,9 @@ def test_failed_start_in_buffered_group_keeps_other_edits():
         project.rollBack(True)
         project.clear()
         project.setTransactionMode(Qgis.TransactionMode.Disabled)
+
+
+def test_new_field_uses_provider_string_type_name():
+    from fclass_renamer.renamer import _string_field
+
+    assert _string_field(make_layer(), "name", 254).typeName() == "string"
