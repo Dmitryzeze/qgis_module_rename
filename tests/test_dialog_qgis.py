@@ -125,3 +125,20 @@ def test_closing_keeps_mapping_edits():
     assert reopened._mapping()["gis_roads_free"] == "Дорога"
     reopened._set_mapping({"gis_transport_free": "Автодорога"})
     reopened.reject()
+
+
+def test_target_field_case_variant_with_trailing_space_is_kept():
+    layer = make_layer()
+    layer.dataProvider().addAttributes([QgsField("name ", QMetaType.Type.QString), QgsField("name", QMetaType.Type.QString)])
+    layer.updateFields()
+    dlg = FclassRenamerDialog(get_iface())
+    try:
+        dlg.set_layer(layer)
+        dlg._set_mapping({"gis_transport_free": "Автодорога"})
+        dlg.target_field_combo.setEditText("NAME ")
+        dlg._run()
+        feature = next(layer.getFeatures())
+        assert feature["name "] == "Автодорога"
+        assert not feature["name"]
+    finally:
+        QgsProject.instance().removeMapLayer(layer.id())

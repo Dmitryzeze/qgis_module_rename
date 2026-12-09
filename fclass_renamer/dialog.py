@@ -206,7 +206,7 @@ class FclassRenamerDialog(QDialog):
         layer = self.layer_combo.currentLayer()
         source = self.source_field_combo.currentField()
         target = self.target_field_combo.currentText()
-        if layer is None or layer.fields().indexFromName(target) < 0:
+        if layer is None or _field_index(layer.fields(), target) < 0:
             target = target.strip()
         mapping = self._mapping()
         if layer is None or not source or not target:
