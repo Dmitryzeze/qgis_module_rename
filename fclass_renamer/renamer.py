@@ -60,17 +60,29 @@ class RenameResult:
         return self.updated + self.unchanged + self.unmapped
 
 
+def _field_index(fields, name):
+    """Index of the field named exactly `name`, else of one differing only in case (aliases ignored)."""
+    idx = fields.indexFromName(name)
+    if idx >= 0:
+        return idx
+    lowered = name.lower()
+    for i, field_name in enumerate(fields.names()):
+        if field_name.lower() == lowered:
+            return i
+    return -1
+
+
 def _prepare_target(layer, source_field, target_field, field_length):
     """Returns (target index, source index), creating the target text field if needed."""
     src_idx = layer.fields().lookupField(source_field)
-    dst_idx = layer.fields().indexFromName(target_field)
+    dst_idx = _field_index(layer.fields(), target_field)
     if dst_idx < 0:
         if layer.dataProvider().storageType() == "ESRI Shapefile" and len(target_field.encode("utf-8")) > 10:
             raise RuntimeError("Имя поля в Shapefile не может быть длиннее 10 символов: «{}»".format(target_field))
         if not layer.addAttribute(_string_field(target_field, field_length)):
             raise RuntimeError("Не удалось создать поле «{}»".format(target_field))
         layer.updateFields()
-        dst_idx = layer.fields().indexFromName(target_field)
+        dst_idx = _field_index(layer.fields(), target_field)
         src_idx = layer.fields().lookupField(source_field)
     elif not _is_own_field(layer, dst_idx):
         raise RuntimeError("Поле «{}» присоединённое или виртуальное, запись в него невозможна".format(target_field))

@@ -145,3 +145,11 @@ def test_long_shapefile_field_name_rejected(tmp_path):
     with pytest.raises(RuntimeError):
         rename_features(layer, "fclass", "very_long_name", {"gis_transport_free": "Автодорога"})
     assert QgsVectorLayer(path, "roads", "ogr").fields().names() == ["fclass"]
+
+
+def test_target_name_matches_existing_field_case_insensitively():
+    layer = make_layer("field=fclass:string&field=NAME:string")
+    result = rename_features(layer, "fclass", "name", {"gis_transport_free": "Автодорога"})
+    assert result.updated == 2
+    assert layer.fields().names() == ["fclass", "NAME"]
+    assert "Автодорога" in [f["NAME"] for f in layer.getFeatures()]
