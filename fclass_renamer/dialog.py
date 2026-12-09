@@ -28,6 +28,16 @@ from .renamer import _field_index, rename_features
 SETTINGS_PREFIX = "fclass_renamer/"
 
 
+def _select_field(combo, name):
+    """Selects the field named `name`; QgsFieldComboBox.setField prefers a field whose alias matches."""
+    combo.setField(name)
+    if name and combo.currentField() != name:
+        for i in range(combo.count()):
+            combo.setCurrentIndex(i)
+            if combo.currentField() == name:
+                break
+
+
 class FclassRenamerDialog(QDialog):
     def __init__(self, iface, parent=None):
         super().__init__(parent)
@@ -106,7 +116,7 @@ class FclassRenamerDialog(QDialog):
         saved = self.settings.value(SETTINGS_PREFIX + "source_field", "fclass")
         indexes = [_field_index(layer.fields(), name) for name in (saved, "fclass")] if layer is not None else []
         indexes = [i for i in indexes if i >= 0]
-        self.source_field_combo.setField(layer.fields().at(indexes[0]).name() if indexes else "")
+        _select_field(self.source_field_combo, layer.fields().at(indexes[0]).name() if indexes else "")
 
         target = self.target_field_combo.currentText() or self.settings.value(
             SETTINGS_PREFIX + "target_field", "name"

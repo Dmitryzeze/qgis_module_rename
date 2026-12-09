@@ -154,3 +154,15 @@ def test_unload_keeps_mapping_edits():
     assert reopened._mapping()["gis_roads_free"] == "Дорога"
     reopened._set_mapping({"gis_transport_free": "Автодорога"})
     reopened.reject()
+
+
+def test_source_field_exact_name_wins_over_alias():
+    layer = QgsVectorLayer("Point?field=osm:string&field=fclass:string", "pts", "memory")
+    layer.setFieldAlias(0, "fclass")
+    QgsProject.instance().addMapLayer(layer)
+    dlg = FclassRenamerDialog(get_iface())
+    try:
+        dlg.set_layer(layer)
+        assert dlg.source_field_combo.currentField() == "fclass"
+    finally:
+        QgsProject.instance().removeMapLayer(layer.id())
