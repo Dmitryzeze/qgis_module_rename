@@ -62,12 +62,12 @@ def rename_features(
 
     result = RenameResult()
     try:
-        dst_idx = layer.fields().lookupField(target_field)
+        dst_idx = layer.fields().indexFromName(target_field)
         if dst_idx < 0:
             if not layer.addAttribute(_string_field(target_field, field_length)):
                 raise RuntimeError("Не удалось создать поле «{}»".format(target_field))
             layer.updateFields()
-            dst_idx = layer.fields().lookupField(target_field)
+            dst_idx = layer.fields().indexFromName(target_field)
             src_idx = layer.fields().lookupField(source_field)
         elif not _is_own_field(layer, dst_idx):
             raise RuntimeError("Поле «{}» присоединённое или виртуальное, запись в него невозможна".format(target_field))
