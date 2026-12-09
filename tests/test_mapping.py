@@ -37,3 +37,11 @@ def test_save_and_load_roundtrip(tmp_path):
     mapping.save_mapping(str(path), data)
     assert "Автодорога" in path.read_text(encoding="utf-8")
     assert mapping.load_mapping(str(path)) == data
+
+
+def test_null_name_in_json_is_blank(tmp_path):
+    path = tmp_path / "mapping.json"
+    path.write_text('{"gis_transport_free": null}', encoding="utf-8")
+    loaded = mapping.load_mapping(str(path))
+    assert loaded == {"gis_transport_free": ""}
+    assert mapping.build_lookup(loaded) == {}

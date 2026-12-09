@@ -9,7 +9,7 @@ def load_mapping(path):
         data = json.load(f)
     if not isinstance(data, dict):
         raise ValueError("JSON должен быть объектом вида {\"значение fclass\": \"новое имя\"}")
-    return {str(k): str(v) for k, v in data.items()}
+    return {str(k): "" if v is None else str(v) for k, v in data.items()}
 
 
 def save_mapping(path, mapping):
