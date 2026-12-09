@@ -168,3 +168,25 @@ def test_shapefile_field_name_limit_uses_file_encoding(tmp_path):
     result = rename_features(layer, "fclass", "Название", {"gis_transport_free": "Автодорога"})
     assert result.updated == 2
     assert QgsVectorLayer(path, "roads", "ogr").fields().names() == ["fclass", "Название"]
+
+
+def test_failed_start_in_buffered_group_keeps_other_edits():
+    from qgis.core import Qgis, QgsProject
+
+    project = QgsProject.instance()
+    project.setTransactionMode(Qgis.TransactionMode.BufferedGroups)
+    try:
+        other = make_layer()
+        project.addMapLayer(other)
+        assert other.startEditing()
+        other.addFeature(QgsFeature(other.fields()))
+        layer = make_layer()
+        project.addMapLayer(layer)
+        with pytest.raises(RuntimeError):
+            rename_features(layer, "fclass", "name", {"gis_transport_free": "Автодорога"})
+        assert other.isEditable()
+        assert len(other.editBuffer().addedFeatures()) == 1
+    finally:
+        project.rollBack(True)
+        project.clear()
+        project.setTransactionMode(Qgis.TransactionMode.Disabled)

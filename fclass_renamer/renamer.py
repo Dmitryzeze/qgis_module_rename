@@ -145,7 +145,7 @@ def rename_features(
 
     lookup = build_lookup(mapping, case_sensitive)
     was_editing = layer.isEditable()
-    if not was_editing and not layer.startEditing():
+    if not was_editing and not (layer.startEditing() and layer.isEditable()):
         raise RuntimeError("Не удалось включить режим редактирования слоя")
 
     result = RenameResult()
