@@ -1,0 +1,15 @@
+[general]
+name=Fclass Renamer
+qgisMinimumVersion=3.22
+qgisMaximumVersion=4.99
+description=Переименование объектов слоя по значению поля fclass
+version=0.1.0
+author=Dmitryzeze
+email=jacquelinevolpone603435@hotmail.com
+about=Записывает в поле имени (например, name) человекочитаемое название объекта в зависимости от значения поля fclass. Таблица соответствий (например, gis_transport_free -> Автодорога) редактируется в окне модуля и может сохраняться/загружаться из JSON.
+tracker=https://github.com/Dmitryzeze/qgis_module_rename/issues
+repository=https://github.com/Dmitryzeze/qgis_module_rename
+tags=vector,attribute,rename,fclass,osm
+category=Vector
+icon=icon.svg
+experimental=False

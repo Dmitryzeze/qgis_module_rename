@@ -1,0 +1,100 @@
+from qgis.core import Qgis, QgsFeatureRequest, QgsField
+
+from .mapping import build_lookup, resolve_name
+
+
+def _string_field(name, length):
+    try:
+        from qgis.PyQt.QtCore import QMetaType
+
+        return QgsField(name, QMetaType.Type.QString, len=length)
+    except (ImportError, AttributeError, TypeError):
+        from qgis.PyQt.QtCore import QVariant
+
+        return QgsField(name, QVariant.String, len=length)
+
+
+class RenameResult:
+    def __init__(self):
+        self.updated = 0
+        self.unchanged = 0
+        self.unmapped = 0
+        self.unmapped_values = set()
+
+    @property
+    def total(self):
+        return self.updated + self.unchanged + self.unmapped
+
+
+def rename_features(
+    layer,
+    source_field,
+    target_field,
+    mapping,
+    selected_only=False,
+    case_sensitive=True,
+    field_length=254,
+):
+    """Writes mapping[feature[source_field]] into target_field for every matching feature.
+
+    The target field is created if it does not exist. If the layer was not in edit mode,
+    changes are committed; otherwise they stay in the edit buffer so the user can undo them.
+    """
+    src_idx = layer.fields().lookupField(source_field)
+    if src_idx < 0:
+        raise ValueError("В слое нет поля «{}»".format(source_field))
+    if not target_field:
+        raise ValueError("Не указано поле для записи имени")
+
+    lookup = build_lookup(mapping, case_sensitive)
+    was_editing = layer.isEditable()
+    if not was_editing and not layer.startEditing():
+        raise RuntimeError("Не удалось включить режим редактирования слоя")
+
+    result = RenameResult()
+    try:
+        dst_idx = layer.fields().lookupField(target_field)
+        if dst_idx < 0:
+            if not layer.addAttribute(_string_field(target_field, field_length)):
+                raise RuntimeError("Не удалось создать поле «{}»".format(target_field))
+            layer.updateFields()
+            dst_idx = layer.fields().lookupField(target_field)
+
+        request = QgsFeatureRequest()
+        try:
+            request.setFlags(Qgis.FeatureRequestFlag.NoGeometry)
+        except AttributeError:
+            request.setFlags(QgsFeatureRequest.NoGeometry)
+        request.setSubsetOfAttributes([src_idx, dst_idx])
+        features = layer.getSelectedFeatures(request) if selected_only else layer.getFeatures(request)
+
+        changes = []
+        for feature in features:
+            value = feature.attribute(src_idx)
+            new_name = resolve_name(value, lookup, case_sensitive)
+            if new_name is None:
+                result.unmapped += 1
+                if value is not None:
+                    result.unmapped_values.add(str(value))
+            elif feature.attribute(dst_idx) == new_name:
+                result.unchanged += 1
+            else:
+                changes.append((feature.id(), feature.attribute(dst_idx), new_name))
+
+        layer.beginEditCommand("Fclass Renamer: {} -> {}".format(source_field, target_field))
+        try:
+            for fid, old_value, new_name in changes:
+                layer.changeAttributeValue(fid, dst_idx, new_name, old_value)
+        except Exception:
+            layer.destroyEditCommand()
+            raise
+        layer.endEditCommand()
+        result.updated = len(changes)
+
+        if not was_editing and not layer.commitChanges():
+            raise RuntimeError("Не удалось сохранить изменения: " + "; ".join(layer.commitErrors()))
+    except Exception:
+        if not was_editing:
+            layer.rollBack()
+        raise
+    return result

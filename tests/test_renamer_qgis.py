@@ -1,0 +1,73 @@
+"""Integration test; run with the Python interpreter shipped with QGIS."""
+import os
+import sys
+
+import pytest
+
+qgis_core = pytest.importorskip("qgis.core")
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from qgis.core import QgsFeature, QgsVectorLayer  # noqa: E402
+from qgis.testing import start_app  # noqa: E402
+
+from fclass_renamer.renamer import rename_features  # noqa: E402
+
+start_app()
+
+
+def make_layer(fields="field=fclass:string"):
+    layer = QgsVectorLayer("Point?" + fields, "test", "memory")
+    values = ["gis_transport_free", "gis_roads_free", None, "gis_transport_free"]
+    feats = []
+    for v in values:
+        f = QgsFeature(layer.fields())
+        f["fclass"] = v
+        feats.append(f)
+    layer.dataProvider().addFeatures(feats)
+    return layer
+
+
+def names(layer, field="name"):
+    return [f[field] for f in layer.getFeatures()]
+
+
+def test_creates_field_and_renames():
+    layer = make_layer()
+    result = rename_features(layer, "fclass", "name", {"gis_transport_free": "Автодорога"})
+    assert not layer.isEditable()
+    assert result.updated == 2 and result.unmapped == 2
+    assert result.unmapped_values == {"gis_roads_free"}
+    got = names(layer)
+    assert got[0] == got[3] == "Автодорога"
+    assert got[1] in (None, "") or str(got[1]) == "NULL"
+
+
+def test_existing_field_selected_only_and_unchanged():
+    layer = make_layer("field=fclass:string&field=name:string")
+    ids = [f.id() for f in layer.getFeatures()]
+    layer.selectByIds([ids[0], ids[1]])
+    result = rename_features(
+        layer, "fclass", "name", {"gis_transport_free": "Автодорога", "gis_roads_free": "Дорога"}, selected_only=True
+    )
+    assert result.updated == 2
+    assert names(layer)[:2] == ["Автодорога", "Дорога"]
+    assert str(names(layer)[3]) in ("NULL", "None")
+    again = rename_features(layer, "fclass", "name", {"gis_transport_free": "Автодорога"}, selected_only=True)
+    assert again.updated == 0 and again.unchanged == 1
+
+
+def test_keeps_edit_session_open_and_undoable():
+    layer = make_layer("field=fclass:string&field=name:string")
+    layer.startEditing()
+    rename_features(layer, "fclass", "name", {"GIS_TRANSPORT_FREE": "Автодорога"}, case_sensitive=False)
+    assert layer.isEditable()
+    assert names(layer)[0] == "Автодорога"
+    layer.undoStack().undo()
+    assert str(names(layer)[0]) in ("NULL", "None")
+    layer.rollBack()
+
+
+def test_missing_source_field():
+    layer = make_layer()
+    with pytest.raises(ValueError):
+        rename_features(layer, "nope", "name", {"a": "b"})

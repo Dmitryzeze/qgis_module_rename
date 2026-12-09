@@ -1,0 +1,33 @@
+import importlib.util
+import os
+
+_path = os.path.join(os.path.dirname(__file__), "..", "fclass_renamer", "mapping.py")
+_spec = importlib.util.spec_from_file_location("mapping", _path)
+mapping = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(mapping)
+
+
+def test_default_mapping_contains_example():
+    assert mapping.default_mapping()["gis_transport_free"] == "Автодорога"
+
+
+def test_resolve_name_case_sensitive():
+    lookup = mapping.build_lookup({"gis_transport_free": "Автодорога"})
+    assert mapping.resolve_name("gis_transport_free", lookup) == "Автодорога"
+    assert mapping.resolve_name(" gis_transport_free ", lookup) == "Автодорога"
+    assert mapping.resolve_name("GIS_TRANSPORT_FREE", lookup) is None
+    assert mapping.resolve_name(None, lookup) is None
+
+
+def test_resolve_name_case_insensitive():
+    lookup = mapping.build_lookup({"Gis_Transport_Free": "Автодорога", " ": "x"}, case_sensitive=False)
+    assert list(lookup) == ["gis_transport_free"]
+    assert mapping.resolve_name("GIS_TRANSPORT_FREE", lookup, case_sensitive=False) == "Автодорога"
+
+
+def test_save_and_load_roundtrip(tmp_path):
+    path = tmp_path / "m.json"
+    data = {"gis_transport_free": "Автодорога", "gis_railways_free": "Железная дорога"}
+    mapping.save_mapping(str(path), data)
+    assert "Автодорога" in path.read_text(encoding="utf-8")
+    assert mapping.load_mapping(str(path)) == data
