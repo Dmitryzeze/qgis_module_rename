@@ -1,3 +1,4 @@
+import html
 import json
 import os
 
@@ -231,5 +232,5 @@ class FclassRenamerDialog(QDialog):
         )
         if result.unmapped_values:
             sample = sorted(result.unmapped_values)
-            message += " ({}{})".format(", ".join(sample[:10]), "…" if len(sample) > 10 else "")
+            message += " ({}{})".format(html.escape(", ".join(sample[:10])), "…" if len(sample) > 10 else "")
         self.iface.messageBar().pushMessage("Fclass Renamer", message, level=Qgis.MessageLevel.Success, duration=10)
