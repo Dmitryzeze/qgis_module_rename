@@ -197,3 +197,18 @@ def test_new_field_uses_provider_string_type_name():
     from fclass_renamer.renamer import _string_field
 
     assert _string_field(make_layer(), "name", 254).typeName() == "string"
+
+
+def test_provider_read_only_target_field_raises():
+    from qgis.core import QgsField
+    from qgis.PyQt.QtCore import QMetaType
+
+    layer = make_layer()
+    field = QgsField("name", QMetaType.Type.QString)
+    field.setReadOnly(True)
+    layer.dataProvider().addAttributes([field])
+    layer.updateFields()
+    assert layer.fields().field("name").isReadOnly()
+    with pytest.raises(RuntimeError):
+        rename_features(layer, "fclass", "name", {"gis_transport_free": "Автодорога"})
+    assert not layer.isEditable()

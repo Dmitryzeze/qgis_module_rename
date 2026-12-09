@@ -110,6 +110,8 @@ def _prepare_target(layer, source_field, target_field, field_length):
         src_idx = layer.fields().lookupField(source_field)
     elif not _is_own_field(layer, dst_idx):
         raise RuntimeError("Поле «{}» присоединённое или виртуальное, запись в него невозможна".format(target_field))
+    elif layer.fields().at(dst_idx).isReadOnly():
+        raise RuntimeError("Поле «{}» только для чтения (например, вычисляемое в базе данных)".format(target_field))
     elif not _is_string_field(layer.fields().at(dst_idx)):
         raise RuntimeError("Поле «{}» не текстовое, выберите текстовое поле".format(target_field))
     return dst_idx, src_idx
