@@ -93,3 +93,25 @@ def test_virtual_source_field_with_new_target():
     result = rename_features(layer, "cls", "name", {"gis_transport_free": "Автодорога"})
     assert result.updated == 2
     assert names(layer)[0] == "Автодорога"
+
+
+def test_target_matched_by_name_not_alias():
+    layer = make_layer("field=fclass:string&field=nm:string")
+    layer.setFieldAlias(1, "name")
+    rename_features(layer, "fclass", "name", {"gis_transport_free": "Автодорога"})
+    assert layer.fields().names() == ["fclass", "nm", "name"]
+    assert str(names(layer, "nm")[0]) in ("NULL", "None")
+    assert names(layer)[0] == "Автодорога"
+
+
+def test_numeric_target_field_raises():
+    layer = make_layer("field=fclass:string&field=name:integer")
+    with pytest.raises(RuntimeError):
+        rename_features(layer, "fclass", "name", {"gis_transport_free": "Автодорога"})
+
+
+def test_null_class_is_never_mapped():
+    layer = make_layer()
+    result = rename_features(layer, "fclass", "name", {"NULL": "x", "None": "y"})
+    assert result.updated == 0
+    assert result.unmapped_values == {"gis_transport_free", "gis_roads_free"}
