@@ -241,3 +241,18 @@ def test_names_longer_than_new_field_raise():
     with pytest.raises(RuntimeError):
         rename_features(layer, "fclass", "name", {"gis_transport_free": "Автодорога"}, field_length=5)
     assert layer.fields().names() == ["fclass"]
+
+
+def test_overlong_mapinfo_field_name_rejected(tmp_path):
+    from qgis.core import QgsCoordinateTransformContext, QgsVectorFileWriter
+
+    options = QgsVectorFileWriter.SaveVectorOptions()
+    options.driverName = "MapInfo File"
+    path = str(tmp_path / "roads.tab")
+    QgsVectorFileWriter.writeAsVectorFormatV3(make_layer(), path, QgsCoordinateTransformContext(), options)
+    layer = QgsVectorLayer(path, "roads", "ogr")
+    assert layer.dataProvider().storageType() == "MapInfo File"
+    with pytest.raises(RuntimeError):
+        rename_features(layer, "fclass", "n" * 32, {"gis_transport_free": "Автодорога"})
+    assert QgsVectorLayer(path, "roads", "ogr").fields().names() == ["fclass"]
+    assert rename_features(layer, "fclass", "n" * 31, {"gis_transport_free": "Автодорога"}).updated == 2
