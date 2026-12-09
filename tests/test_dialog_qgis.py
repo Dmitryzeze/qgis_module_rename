@@ -142,3 +142,15 @@ def test_target_field_case_variant_with_trailing_space_is_kept():
         assert not feature["name"]
     finally:
         QgsProject.instance().removeMapLayer(layer.id())
+
+
+def test_unload_keeps_mapping_edits():
+    plugin = fclass_renamer.classFactory(get_iface())
+    plugin.initGui()
+    plugin.run()
+    plugin.dialog._set_mapping({"gis_transport_free": "Автодорога", "gis_roads_free": "Дорога"})
+    plugin.unload()
+    reopened = FclassRenamerDialog(get_iface())
+    assert reopened._mapping()["gis_roads_free"] == "Дорога"
+    reopened._set_mapping({"gis_transport_free": "Автодорога"})
+    reopened.reject()

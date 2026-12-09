@@ -25,6 +25,7 @@ class FclassRenamerPlugin:
         self.iface.removePluginVectorMenu(self.MENU, self.action)
         self.iface.removeToolBarIcon(self.action)
         if self.dialog is not None:
+            self.dialog._store_settings()
             self.dialog.deleteLater()
             self.dialog = None
 
