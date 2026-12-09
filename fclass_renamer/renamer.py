@@ -23,6 +23,14 @@ def _is_own_field(layer, idx):
     return layer.fields().fieldOrigin(idx) in own
 
 
+def _is_null(value):
+    """True for None and for QGIS NULL (a null QVariant under PyQt5)."""
+    if value is None:
+        return True
+    is_null = getattr(value, "isNull", None)
+    return callable(is_null) and is_null()
+
+
 class RenameResult:
     def __init__(self):
         self.updated = 0
@@ -85,10 +93,10 @@ def rename_features(
         changes = []
         for feature in features:
             value = feature.attribute(src_idx)
-            new_name = resolve_name(value, lookup, case_sensitive)
+            new_name = None if _is_null(value) else resolve_name(value, lookup, case_sensitive)
             if new_name is None:
                 result.unmapped += 1
-                if value is not None:
+                if not _is_null(value):
                     result.unmapped_values.add(str(value))
             elif feature.attribute(dst_idx) == new_name:
                 result.unchanged += 1
