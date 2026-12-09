@@ -243,7 +243,8 @@ def test_names_longer_than_new_field_raise():
     assert layer.fields().names() == ["fclass"]
 
 
-def test_overlong_mapinfo_field_name_rejected(tmp_path):
+@pytest.mark.parametrize("field_name", ["n" * 32, "name en", "Название"])
+def test_unsupported_mapinfo_field_name_rejected(tmp_path, field_name):
     from qgis.core import QgsCoordinateTransformContext, QgsVectorFileWriter
 
     options = QgsVectorFileWriter.SaveVectorOptions()
@@ -253,6 +254,6 @@ def test_overlong_mapinfo_field_name_rejected(tmp_path):
     layer = QgsVectorLayer(path, "roads", "ogr")
     assert layer.dataProvider().storageType() == "MapInfo File"
     with pytest.raises(RuntimeError):
-        rename_features(layer, "fclass", "n" * 32, {"gis_transport_free": "Автодорога"})
+        rename_features(layer, "fclass", field_name, {"gis_transport_free": "Автодорога"})
     assert QgsVectorLayer(path, "roads", "ogr").fields().names() == ["fclass"]
     assert rename_features(layer, "fclass", "n" * 31, {"gis_transport_free": "Автодорога"}).updated == 2

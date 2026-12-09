@@ -1,3 +1,5 @@
+import re
+
 from qgis.core import Qgis, QgsFeatureRequest, QgsField, QgsFields
 
 from .mapping import build_lookup, resolve_name
@@ -89,9 +91,10 @@ def _check_new_field_name(layer, name):
             raise RuntimeError("Имя поля в Shapefile не может быть длиннее 10 символов: «{}»".format(name))
         if ":" in name:
             raise RuntimeError("Имя поля в Shapefile не может содержать «:»: «{}»".format(name))
-    elif provider.storageType() == "MapInfo File" and _encoded_length(name, provider.encoding()) > 31:
+    elif provider.storageType() == "MapInfo File" and not re.fullmatch(r"[A-Za-z0-9_]{1,31}", name):
         raise RuntimeError(
-            "Имя поля в MapInfo TAB не может быть длиннее 31 символа: «{}»".format(name)
+            "Имя поля в MapInfo TAB может содержать только латинские буквы, цифры и «_» "
+            "и быть не длиннее 31 символа: «{}»".format(name)
         )
     elif provider.name() == "postgres" and len(name.encode("utf-8")) > 63:
         raise RuntimeError("Имя поля в PostgreSQL не может быть длиннее 63 байт: «{}»".format(name))
