@@ -225,3 +225,19 @@ def test_long_postgres_field_name_rejected():
     _check_new_field_name(layer, "n" * 63)
     with pytest.raises(RuntimeError):
         _check_new_field_name(layer, "имя" * 11)
+
+
+def test_names_longer_than_target_field_raise():
+    layer = make_layer("field=fclass:string&field=name:string(5)")
+    assert layer.fields().field("name").length() == 5
+    with pytest.raises(RuntimeError):
+        rename_features(layer, "fclass", "name", {"gis_transport_free": "Автодорога"})
+    assert not layer.isEditable()
+    assert not any(f["name"] for f in layer.getFeatures())
+
+
+def test_names_longer_than_new_field_raise():
+    layer = make_layer()
+    with pytest.raises(RuntimeError):
+        rename_features(layer, "fclass", "name", {"gis_transport_free": "Автодорога"}, field_length=5)
+    assert layer.fields().names() == ["fclass"]

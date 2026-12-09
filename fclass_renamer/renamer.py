@@ -182,6 +182,14 @@ def rename_features(
             changes = _collect_changes(
                 layer, src_idx, dst_idx, lookup, selected_only, case_sensitive, result
             )
+            max_length = layer.fields().at(dst_idx).length()
+            too_long = sorted({name for _, _, name in changes if 0 < max_length < len(name)})
+            if too_long:
+                raise RuntimeError(
+                    "Имена длиннее {} символов не помещаются в поле «{}»: {}".format(
+                        max_length, target_field, ", ".join(too_long)
+                    )
+                )
             for fid, old_value, new_name in changes:
                 if not layer.changeAttributeValue(fid, dst_idx, new_name, old_value):
                     raise RuntimeError("Не удалось записать значение в поле «{}»".format(target_field))
