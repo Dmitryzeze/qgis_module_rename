@@ -153,3 +153,18 @@ def test_target_name_matches_existing_field_case_insensitively():
     assert result.updated == 2
     assert layer.fields().names() == ["fclass", "NAME"]
     assert "Автодорога" in [f["NAME"] for f in layer.getFeatures()]
+
+
+def test_shapefile_field_name_limit_uses_file_encoding(tmp_path):
+    from qgis.core import QgsCoordinateTransformContext, QgsVectorFileWriter
+
+    options = QgsVectorFileWriter.SaveVectorOptions()
+    options.driverName = "ESRI Shapefile"
+    options.fileEncoding = "windows-1251"
+    path = str(tmp_path / "roads.shp")
+    QgsVectorFileWriter.writeAsVectorFormatV3(make_layer(), path, QgsCoordinateTransformContext(), options)
+    layer = QgsVectorLayer(path, "roads", "ogr")
+    assert layer.dataProvider().encoding().lower().replace("-", "") in ("windows1251", "cp1251")
+    result = rename_features(layer, "fclass", "Название", {"gis_transport_free": "Автодорога"})
+    assert result.updated == 2
+    assert QgsVectorLayer(path, "roads", "ogr").fields().names() == ["fclass", "Название"]

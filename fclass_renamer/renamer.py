@@ -60,6 +60,14 @@ class RenameResult:
         return self.updated + self.unchanged + self.unmapped
 
 
+def _encoded_length(text, encoding):
+    """Length of `text` in bytes in the given encoding, UTF-8 if the encoding is unknown."""
+    try:
+        return len(text.encode(encoding or "utf-8", errors="replace"))
+    except LookupError:
+        return len(text.encode("utf-8"))
+
+
 def _field_index(fields, name):
     """Index of the field named exactly `name`, else of one differing only in case (aliases ignored)."""
     idx = fields.indexFromName(name)
@@ -77,7 +85,7 @@ def _prepare_target(layer, source_field, target_field, field_length):
     src_idx = layer.fields().lookupField(source_field)
     dst_idx = _field_index(layer.fields(), target_field)
     if dst_idx < 0:
-        if layer.dataProvider().storageType() == "ESRI Shapefile" and len(target_field.encode("utf-8")) > 10:
+        if layer.dataProvider().storageType() == "ESRI Shapefile" and _encoded_length(target_field, layer.dataProvider().encoding()) > 10:
             raise RuntimeError("Имя поля в Shapefile не может быть длиннее 10 символов: «{}»".format(target_field))
         if not layer.addAttribute(_string_field(target_field, field_length)):
             raise RuntimeError("Не удалось создать поле «{}»".format(target_field))
