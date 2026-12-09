@@ -7,7 +7,8 @@ import pytest
 pytest.importorskip("qgis.core")
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from qgis.core import QgsFeature, QgsProject, QgsVectorLayer  # noqa: E402
+from qgis.core import QgsFeature, QgsField, QgsProject, QgsVectorLayer  # noqa: E402
+from qgis.PyQt.QtCore import QMetaType  # noqa: E402
 from qgis.testing import start_app  # noqa: E402
 from qgis.testing.mocked import get_iface  # noqa: E402
 
@@ -81,5 +82,22 @@ def test_source_field_ignores_aliases():
     try:
         dlg.set_layer(layer)
         assert dlg.source_field_combo.currentField() == ""
+    finally:
+        QgsProject.instance().removeMapLayer(layer.id())
+
+
+def test_target_field_with_trailing_space_is_kept():
+    layer = make_layer()
+    layer.dataProvider().addAttributes([QgsField("name ", QMetaType.Type.QString), QgsField("name", QMetaType.Type.QString)])
+    layer.updateFields()
+    dlg = FclassRenamerDialog(get_iface())
+    try:
+        dlg.set_layer(layer)
+        dlg._set_mapping({"gis_transport_free": "Автодорога"})
+        dlg.target_field_combo.setEditText("name ")
+        dlg._run()
+        feature = next(layer.getFeatures())
+        assert feature["name "] == "Автодорога"
+        assert not feature["name"]
     finally:
         QgsProject.instance().removeMapLayer(layer.id())
