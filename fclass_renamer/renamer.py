@@ -71,6 +71,8 @@ def rename_features(
             src_idx = layer.fields().lookupField(source_field)
         elif not _is_own_field(layer, dst_idx):
             raise RuntimeError("Поле «{}» присоединённое или виртуальное, запись в него невозможна".format(target_field))
+        elif layer.fields().at(dst_idx).isNumeric() or layer.fields().at(dst_idx).isDateOrTime():
+            raise RuntimeError("Поле «{}» не текстовое, выберите текстовое поле".format(target_field))
 
         request = QgsFeatureRequest()
         try:
