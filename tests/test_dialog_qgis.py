@@ -115,3 +115,13 @@ def test_stored_target_field_keeps_trailing_space():
         assert dlg.settings.value("fclass_renamer/target_field") == "name "
     finally:
         QgsProject.instance().removeMapLayer(layer.id())
+
+
+def test_closing_keeps_mapping_edits():
+    dlg = FclassRenamerDialog(get_iface())
+    dlg._set_mapping({"gis_transport_free": "Автодорога", "gis_roads_free": "Дорога"})
+    dlg.reject()
+    reopened = FclassRenamerDialog(get_iface())
+    assert reopened._mapping()["gis_roads_free"] == "Дорога"
+    reopened._set_mapping({"gis_transport_free": "Автодорога"})
+    reopened.reject()
