@@ -53,3 +53,21 @@ def test_dialog_renames_layer():
     dlg._run()
     assert [f["name"] for f in layer.getFeatures()] == ["Автодорога", "Железная дорога"]
     QgsProject.instance().removeMapLayer(layer)
+
+
+def test_source_field_falls_back_to_fclass():
+    from fclass_renamer.dialog import SETTINGS_PREFIX
+
+    layer = QgsVectorLayer("Point?field=osm:string&field=fclass:string", "pts", "memory")
+    other = QgsVectorLayer("Point?field=osm:string", "other", "memory")
+    QgsProject.instance().addMapLayers([layer, other])
+    dlg = FclassRenamerDialog(get_iface())
+    dlg.settings.setValue(SETTINGS_PREFIX + "source_field", "missing")
+    try:
+        dlg.set_layer(layer)
+        assert dlg.source_field_combo.currentField() == "fclass"
+        dlg.set_layer(other)
+        assert dlg.source_field_combo.currentField() == ""
+    finally:
+        dlg.settings.remove(SETTINGS_PREFIX + "source_field")
+        QgsProject.instance().removeMapLayers([layer.id(), other.id()])

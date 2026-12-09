@@ -103,9 +103,9 @@ class FclassRenamerDialog(QDialog):
 
     def _on_layer_changed(self, layer):
         self.source_field_combo.setLayer(layer)
-        source = self.settings.value(SETTINGS_PREFIX + "source_field", "fclass")
-        if layer is not None and layer.fields().lookupField(source) >= 0:
-            self.source_field_combo.setField(source)
+        saved = self.settings.value(SETTINGS_PREFIX + "source_field", "fclass")
+        candidates = [name for name in (saved, "fclass") if layer is not None and layer.fields().lookupField(name) >= 0]
+        self.source_field_combo.setField(candidates[0] if candidates else "")
 
         target = self.target_field_combo.currentText() or self.settings.value(
             SETTINGS_PREFIX + "target_field", "name"
