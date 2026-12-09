@@ -133,7 +133,8 @@ def test_single_undo_removes_created_field():
     layer.rollBack()
 
 
-def test_long_shapefile_field_name_rejected(tmp_path):
+@pytest.mark.parametrize("field_name", ["very_long_name", "name:en"])
+def test_unsupported_shapefile_field_name_rejected(tmp_path, field_name):
     from qgis.core import QgsCoordinateTransformContext, QgsVectorFileWriter
 
     options = QgsVectorFileWriter.SaveVectorOptions()
@@ -143,7 +144,7 @@ def test_long_shapefile_field_name_rejected(tmp_path):
     layer = QgsVectorLayer(path, "roads", "ogr")
     assert layer.isValid()
     with pytest.raises(RuntimeError):
-        rename_features(layer, "fclass", "very_long_name", {"gis_transport_free": "Автодорога"})
+        rename_features(layer, "fclass", field_name, {"gis_transport_free": "Автодорога"})
     assert QgsVectorLayer(path, "roads", "ogr").fields().names() == ["fclass"]
 
 

@@ -85,8 +85,11 @@ def _prepare_target(layer, source_field, target_field, field_length):
     src_idx = layer.fields().lookupField(source_field)
     dst_idx = _field_index(layer.fields(), target_field)
     if dst_idx < 0:
-        if layer.dataProvider().storageType() == "ESRI Shapefile" and _encoded_length(target_field, layer.dataProvider().encoding()) > 10:
-            raise RuntimeError("Имя поля в Shapefile не может быть длиннее 10 символов: «{}»".format(target_field))
+        if layer.dataProvider().storageType() == "ESRI Shapefile":
+            if _encoded_length(target_field, layer.dataProvider().encoding()) > 10:
+                raise RuntimeError("Имя поля в Shapefile не может быть длиннее 10 символов: «{}»".format(target_field))
+            if ":" in target_field:
+                raise RuntimeError("Имя поля в Shapefile не может содержать «:»: «{}»".format(target_field))
         if not layer.addAttribute(_string_field(target_field, field_length)):
             raise RuntimeError("Не удалось создать поле «{}»".format(target_field))
         layer.updateFields()
