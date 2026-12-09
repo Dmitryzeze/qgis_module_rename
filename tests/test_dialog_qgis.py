@@ -71,3 +71,15 @@ def test_source_field_falls_back_to_fclass():
     finally:
         dlg.settings.remove(SETTINGS_PREFIX + "source_field")
         QgsProject.instance().removeMapLayers([layer.id(), other.id()])
+
+
+def test_source_field_ignores_aliases():
+    layer = QgsVectorLayer("Point?field=osm:string&field=other:string", "pts", "memory")
+    layer.setFieldAlias(1, "fclass")
+    QgsProject.instance().addMapLayer(layer)
+    dlg = FclassRenamerDialog(get_iface())
+    try:
+        dlg.set_layer(layer)
+        assert dlg.source_field_combo.currentField() == ""
+    finally:
+        QgsProject.instance().removeMapLayer(layer.id())

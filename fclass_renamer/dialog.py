@@ -23,7 +23,7 @@ from qgis.PyQt.QtWidgets import (
 )
 
 from .mapping import default_mapping, load_mapping, save_mapping
-from .renamer import rename_features
+from .renamer import _field_index, rename_features
 
 SETTINGS_PREFIX = "fclass_renamer/"
 
@@ -104,8 +104,9 @@ class FclassRenamerDialog(QDialog):
     def _on_layer_changed(self, layer):
         self.source_field_combo.setLayer(layer)
         saved = self.settings.value(SETTINGS_PREFIX + "source_field", "fclass")
-        candidates = [name for name in (saved, "fclass") if layer is not None and layer.fields().lookupField(name) >= 0]
-        self.source_field_combo.setField(candidates[0] if candidates else "")
+        indexes = [_field_index(layer.fields(), name) for name in (saved, "fclass")] if layer is not None else []
+        indexes = [i for i in indexes if i >= 0]
+        self.source_field_combo.setField(layer.fields().at(indexes[0]).name() if indexes else "")
 
         target = self.target_field_combo.currentText() or self.settings.value(
             SETTINGS_PREFIX + "target_field", "name"
