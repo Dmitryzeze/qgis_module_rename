@@ -71,3 +71,14 @@ def test_missing_source_field():
     layer = make_layer()
     with pytest.raises(ValueError):
         rename_features(layer, "nope", "name", {"a": "b"})
+
+
+def test_read_only_target_field_raises():
+    from qgis.core import QgsField
+    from qgis.PyQt.QtCore import QMetaType
+
+    layer = make_layer()
+    layer.addExpressionField("'x'", QgsField("name", QMetaType.Type.QString))
+    with pytest.raises(RuntimeError):
+        rename_features(layer, "fclass", "name", {"gis_transport_free": "Автодорога"})
+    assert not layer.isEditable()

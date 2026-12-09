@@ -84,7 +84,8 @@ def rename_features(
         layer.beginEditCommand("Fclass Renamer: {} -> {}".format(source_field, target_field))
         try:
             for fid, old_value, new_name in changes:
-                layer.changeAttributeValue(fid, dst_idx, new_name, old_value)
+                if not layer.changeAttributeValue(fid, dst_idx, new_name, old_value):
+                    raise RuntimeError("Не удалось записать значение в поле «{}»".format(target_field))
         except Exception:
             layer.destroyEditCommand()
             raise
