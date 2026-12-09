@@ -101,3 +101,17 @@ def test_target_field_with_trailing_space_is_kept():
         assert not feature["name"]
     finally:
         QgsProject.instance().removeMapLayer(layer.id())
+
+
+def test_stored_target_field_keeps_trailing_space():
+    layer = make_layer()
+    layer.dataProvider().addAttributes([QgsField("name ", QMetaType.Type.QString)])
+    layer.updateFields()
+    dlg = FclassRenamerDialog(get_iface())
+    try:
+        dlg.set_layer(layer)
+        dlg.target_field_combo.setEditText("name ")
+        dlg._store_settings()
+        assert dlg.settings.value("fclass_renamer/target_field") == "name "
+    finally:
+        QgsProject.instance().removeMapLayer(layer.id())

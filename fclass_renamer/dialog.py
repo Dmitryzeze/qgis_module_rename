@@ -194,7 +194,7 @@ class FclassRenamerDialog(QDialog):
     def _store_settings(self):
         self.settings.setValue(SETTINGS_PREFIX + "mapping", json.dumps(self._mapping(), ensure_ascii=False))
         self.settings.setValue(SETTINGS_PREFIX + "source_field", self.source_field_combo.currentField())
-        self.settings.setValue(SETTINGS_PREFIX + "target_field", self.target_field_combo.currentText().strip())
+        self.settings.setValue(SETTINGS_PREFIX + "target_field", self.target_field_combo.currentText())
         self.settings.setValue(SETTINGS_PREFIX + "selected_only", self.selected_only_check.isChecked())
         self.settings.setValue(SETTINGS_PREFIX + "case_insensitive", self.case_insensitive_check.isChecked())
 
