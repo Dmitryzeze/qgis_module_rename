@@ -1,4 +1,5 @@
 import json
+import os
 
 from qgis.core import QgsMapLayerProxyModel, QgsSettings, QgsVectorLayer, Qgis
 from qgis.gui import QgsFieldComboBox, QgsMapLayerComboBox
@@ -164,6 +165,10 @@ class FclassRenamerDialog(QDialog):
             return
         if not path.lower().endswith(".json"):
             path += ".json"
+            if os.path.exists(path) and QMessageBox.question(
+                self, self.windowTitle(), "Файл «{}» уже существует. Заменить?".format(path)
+            ) != QMessageBox.StandardButton.Yes:
+                return
         try:
             save_mapping(path, self._mapping())
         except OSError as e:
