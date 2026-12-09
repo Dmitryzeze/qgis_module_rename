@@ -59,6 +59,7 @@ def rename_features(
                 raise RuntimeError("Не удалось создать поле «{}»".format(target_field))
             layer.updateFields()
             dst_idx = layer.fields().lookupField(target_field)
+            src_idx = layer.fields().lookupField(source_field)
 
         request = QgsFeatureRequest()
         try:
