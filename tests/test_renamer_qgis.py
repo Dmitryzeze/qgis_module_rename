@@ -82,3 +82,14 @@ def test_read_only_target_field_raises():
     with pytest.raises(RuntimeError):
         rename_features(layer, "fclass", "name", {"gis_transport_free": "Автодорога"})
     assert not layer.isEditable()
+
+
+def test_virtual_source_field_with_new_target():
+    from qgis.core import QgsField
+    from qgis.PyQt.QtCore import QMetaType
+
+    layer = make_layer()
+    layer.addExpressionField('"fclass"', QgsField("cls", QMetaType.Type.QString))
+    result = rename_features(layer, "cls", "name", {"gis_transport_free": "Автодорога"})
+    assert result.updated == 2
+    assert names(layer)[0] == "Автодорога"
