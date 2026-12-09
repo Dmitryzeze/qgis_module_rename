@@ -60,6 +60,49 @@ class RenameResult:
         return self.updated + self.unchanged + self.unmapped
 
 
+def _prepare_target(layer, source_field, target_field, field_length):
+    """Returns (target index, source index), creating the target text field if needed."""
+    src_idx = layer.fields().lookupField(source_field)
+    dst_idx = layer.fields().indexFromName(target_field)
+    if dst_idx < 0:
+        if layer.dataProvider().storageType() == "ESRI Shapefile" and len(target_field.encode("utf-8")) > 10:
+            raise RuntimeError("Имя поля в Shapefile не может быть длиннее 10 символов: «{}»".format(target_field))
+        if not layer.addAttribute(_string_field(target_field, field_length)):
+            raise RuntimeError("Не удалось создать поле «{}»".format(target_field))
+        layer.updateFields()
+        dst_idx = layer.fields().indexFromName(target_field)
+        src_idx = layer.fields().lookupField(source_field)
+    elif not _is_own_field(layer, dst_idx):
+        raise RuntimeError("Поле «{}» присоединённое или виртуальное, запись в него невозможна".format(target_field))
+    elif not _is_string_field(layer.fields().at(dst_idx)):
+        raise RuntimeError("Поле «{}» не текстовое, выберите текстовое поле".format(target_field))
+    return dst_idx, src_idx
+
+
+def _collect_changes(layer, src_idx, dst_idx, lookup, selected_only, case_sensitive, result):
+    request = QgsFeatureRequest()
+    try:
+        request.setFlags(Qgis.FeatureRequestFlag.NoGeometry)
+    except AttributeError:
+        request.setFlags(QgsFeatureRequest.NoGeometry)
+    request.setSubsetOfAttributes([src_idx, dst_idx])
+    features = layer.getSelectedFeatures(request) if selected_only else layer.getFeatures(request)
+
+    changes = []
+    for feature in features:
+        value = feature.attribute(src_idx)
+        new_name = None if _is_null(value) else resolve_name(value, lookup, case_sensitive)
+        if new_name is None:
+            result.unmapped += 1
+            if not _is_null(value):
+                result.unmapped_values.add(str(value))
+        elif feature.attribute(dst_idx) == new_name:
+            result.unchanged += 1
+        else:
+            changes.append((feature.id(), feature.attribute(dst_idx), new_name))
+    return changes
+
+
 def rename_features(
     layer,
     source_field,
@@ -87,43 +130,12 @@ def rename_features(
 
     result = RenameResult()
     try:
-        dst_idx = layer.fields().indexFromName(target_field)
-        if dst_idx < 0:
-            if layer.dataProvider().storageType() == "ESRI Shapefile" and len(target_field.encode("utf-8")) > 10:
-                raise RuntimeError("Имя поля в Shapefile не может быть длиннее 10 символов: «{}»".format(target_field))
-            if not layer.addAttribute(_string_field(target_field, field_length)):
-                raise RuntimeError("Не удалось создать поле «{}»".format(target_field))
-            layer.updateFields()
-            dst_idx = layer.fields().indexFromName(target_field)
-            src_idx = layer.fields().lookupField(source_field)
-        elif not _is_own_field(layer, dst_idx):
-            raise RuntimeError("Поле «{}» присоединённое или виртуальное, запись в него невозможна".format(target_field))
-        elif not _is_string_field(layer.fields().at(dst_idx)):
-            raise RuntimeError("Поле «{}» не текстовое, выберите текстовое поле".format(target_field))
-
-        request = QgsFeatureRequest()
-        try:
-            request.setFlags(Qgis.FeatureRequestFlag.NoGeometry)
-        except AttributeError:
-            request.setFlags(QgsFeatureRequest.NoGeometry)
-        request.setSubsetOfAttributes([src_idx, dst_idx])
-        features = layer.getSelectedFeatures(request) if selected_only else layer.getFeatures(request)
-
-        changes = []
-        for feature in features:
-            value = feature.attribute(src_idx)
-            new_name = None if _is_null(value) else resolve_name(value, lookup, case_sensitive)
-            if new_name is None:
-                result.unmapped += 1
-                if not _is_null(value):
-                    result.unmapped_values.add(str(value))
-            elif feature.attribute(dst_idx) == new_name:
-                result.unchanged += 1
-            else:
-                changes.append((feature.id(), feature.attribute(dst_idx), new_name))
-
         layer.beginEditCommand("Fclass Renamer: {} -> {}".format(source_field, target_field))
         try:
+            dst_idx, src_idx = _prepare_target(layer, source_field, target_field, field_length)
+            changes = _collect_changes(
+                layer, src_idx, dst_idx, lookup, selected_only, case_sensitive, result
+            )
             for fid, old_value, new_name in changes:
                 if not layer.changeAttributeValue(fid, dst_idx, new_name, old_value):
                     raise RuntimeError("Не удалось записать значение в поле «{}»".format(target_field))
