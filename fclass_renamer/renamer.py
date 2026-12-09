@@ -91,9 +91,10 @@ def _check_new_field_name(layer, name):
             raise RuntimeError("Имя поля в Shapefile не может быть длиннее 10 символов: «{}»".format(name))
         if ":" in name:
             raise RuntimeError("Имя поля в Shapefile не может содержать «:»: «{}»".format(name))
-    elif provider.storageType() == "MapInfo File" and not re.fullmatch(r"[A-Za-z0-9_]{1,31}", name):
+    elif provider.storageType() == "MapInfo File" and not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,30}", name):
         raise RuntimeError(
-            "Имя поля в MapInfo TAB может содержать только латинские буквы, цифры и «_» "
+            "Имя поля в MapInfo TAB может содержать только латинские буквы, цифры и «_», "
+            "не начинаться с цифры "
             "и быть не длиннее 31 символа: «{}»".format(name)
         )
     elif provider.name() == "postgres" and len(name.encode("utf-8")) > 63:

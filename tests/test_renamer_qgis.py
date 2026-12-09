@@ -243,7 +243,7 @@ def test_names_longer_than_new_field_raise():
     assert layer.fields().names() == ["fclass"]
 
 
-@pytest.mark.parametrize("field_name", ["n" * 32, "name en", "Название"])
+@pytest.mark.parametrize("field_name", ["n" * 32, "name en", "Название", "1name"])
 def test_unsupported_mapinfo_field_name_rejected(tmp_path, field_name):
     from qgis.core import QgsCoordinateTransformContext, QgsVectorFileWriter
 
