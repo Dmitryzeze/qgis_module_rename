@@ -81,6 +81,18 @@ def _encoded_length(text, encoding):
         return len(text.encode("utf-8"))
 
 
+def _check_new_field_name(layer, name):
+    """Rejects names the provider would silently rewrite when creating the field."""
+    provider = layer.dataProvider()
+    if provider.storageType() == "ESRI Shapefile":
+        if _encoded_length(name, provider.encoding()) > 10:
+            raise RuntimeError("Имя поля в Shapefile не может быть длиннее 10 символов: «{}»".format(name))
+        if ":" in name:
+            raise RuntimeError("Имя поля в Shapefile не может содержать «:»: «{}»".format(name))
+    elif provider.name() == "postgres" and len(name.encode("utf-8")) > 63:
+        raise RuntimeError("Имя поля в PostgreSQL не может быть длиннее 63 байт: «{}»".format(name))
+
+
 def _field_index(fields, name):
     """Index of the field named exactly `name`, else of one differing only in case (aliases ignored)."""
     idx = fields.indexFromName(name)
@@ -98,11 +110,7 @@ def _prepare_target(layer, source_field, target_field, field_length):
     src_idx = layer.fields().lookupField(source_field)
     dst_idx = _field_index(layer.fields(), target_field)
     if dst_idx < 0:
-        if layer.dataProvider().storageType() == "ESRI Shapefile":
-            if _encoded_length(target_field, layer.dataProvider().encoding()) > 10:
-                raise RuntimeError("Имя поля в Shapefile не может быть длиннее 10 символов: «{}»".format(target_field))
-            if ":" in target_field:
-                raise RuntimeError("Имя поля в Shapefile не может содержать «:»: «{}»".format(target_field))
+        _check_new_field_name(layer, target_field)
         if not layer.addAttribute(_string_field(layer, target_field, field_length)):
             raise RuntimeError("Не удалось создать поле «{}»".format(target_field))
         layer.updateFields()

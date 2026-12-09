@@ -212,3 +212,16 @@ def test_provider_read_only_target_field_raises():
     with pytest.raises(RuntimeError):
         rename_features(layer, "fclass", "name", {"gis_transport_free": "Автодорога"})
     assert not layer.isEditable()
+
+
+def test_long_postgres_field_name_rejected():
+    from unittest import mock
+
+    from fclass_renamer.renamer import _check_new_field_name
+
+    layer = mock.Mock()
+    layer.dataProvider.return_value.storageType.return_value = "PostgreSQL database with PostGIS extension"
+    layer.dataProvider.return_value.name.return_value = "postgres"
+    _check_new_field_name(layer, "n" * 63)
+    with pytest.raises(RuntimeError):
+        _check_new_field_name(layer, "имя" * 11)
