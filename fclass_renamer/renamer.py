@@ -23,6 +23,23 @@ def _is_own_field(layer, idx):
     return layer.fields().fieldOrigin(idx) in own
 
 
+def _is_string_field(field):
+    string_types = []
+    try:
+        from qgis.PyQt.QtCore import QMetaType
+
+        string_types.append(QMetaType.Type.QString)
+    except (ImportError, AttributeError):
+        pass
+    try:
+        from qgis.PyQt.QtCore import QVariant
+
+        string_types.append(QVariant.String)
+    except (ImportError, AttributeError):
+        pass
+    return field.type() in string_types
+
+
 def _is_null(value):
     """True for None and for QGIS NULL (a null QVariant under PyQt5)."""
     if value is None:
@@ -79,7 +96,7 @@ def rename_features(
             src_idx = layer.fields().lookupField(source_field)
         elif not _is_own_field(layer, dst_idx):
             raise RuntimeError("Поле «{}» присоединённое или виртуальное, запись в него невозможна".format(target_field))
-        elif layer.fields().at(dst_idx).isNumeric() or layer.fields().at(dst_idx).isDateOrTime():
+        elif not _is_string_field(layer.fields().at(dst_idx)):
             raise RuntimeError("Поле «{}» не текстовое, выберите текстовое поле".format(target_field))
 
         request = QgsFeatureRequest()
