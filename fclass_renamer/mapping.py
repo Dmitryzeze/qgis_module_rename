@@ -22,11 +22,14 @@ def default_mapping():
 
 
 def build_lookup(mapping, case_sensitive=True):
-    """Prepares the mapping for lookups: keys are stripped and optionally lower-cased."""
+    """Prepares the mapping for lookups: keys are stripped and optionally lower-cased.
+
+    Entries with an empty key or an empty new name are ignored.
+    """
     lookup = {}
     for key, value in mapping.items():
         key = str(key).strip()
-        if not key:
+        if not key or not str(value).strip():
             continue
         lookup[key if case_sensitive else key.lower()] = value
     return lookup

@@ -25,6 +25,12 @@ def test_resolve_name_case_insensitive():
     assert mapping.resolve_name("GIS_TRANSPORT_FREE", lookup, case_sensitive=False) == "Автодорога"
 
 
+def test_blank_names_are_ignored():
+    lookup = mapping.build_lookup({"GIS_TRANSPORT_FREE": "Автодорога", "gis_transport_free": " "}, case_sensitive=False)
+    assert mapping.resolve_name("gis_transport_free", lookup, case_sensitive=False) == "Автодорога"
+    assert mapping.build_lookup({"gis_roads_free": ""}) == {}
+
+
 def test_save_and_load_roundtrip(tmp_path):
     path = tmp_path / "m.json"
     data = {"gis_transport_free": "Автодорога", "gis_railways_free": "Железная дорога"}
