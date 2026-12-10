@@ -27,6 +27,7 @@ class LayerRenamerPlugin:
         if self.dialog is not None:
             if self.dialog.isVisible():
                 self.dialog.store_state()
+            self.dialog.disconnect_project()
             self.dialog.deleteLater()
             self.dialog = None
 

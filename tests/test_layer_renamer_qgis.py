@@ -162,3 +162,47 @@ def test_rename_by_part_of_layer_id_in_selected_groups():
     assert result.updated == 2
     assert [layer.name() for layer in layers] == ["Автодороги", "Автодороги", "gis_osm_roads_free"]
     project.clear()
+
+
+def test_generated_rules_keep_longer_ids(project):
+    project, layers = project
+    roads_free = QgsVectorLayer("Point", "roads_free", "memory")
+    project.addMapLayer(roads_free, False)
+    project.layerTreeRoot().findGroup("Транспорт").addLayer(roads_free)
+    dlg = LayerRenamerDialog(get_iface())
+    dlg.set_group_checked(["Транспорт"])
+    dlg._add_layers_from_groups()
+    assert dlg._mapping() == {"roads": "roads", "rivers": "rivers", "roads_free": "roads_free"}
+    dlg._run()
+    assert roads_free.name() == "roads_free"
+    assert layers["roads"].name() == "roads"
+
+
+def test_dialog_follows_project_switch(project, tmp_path):
+    project, layers = project
+    dlg = LayerRenamerDialog(get_iface())
+    dlg.set_group_checked(["Транспорт"])
+    dlg._add_row(layers["roads"].id(), "Автодороги")
+    dlg.table.item(0, 2).setText("Дороги")
+    path = str(tmp_path / "project.qgz")
+    assert project.write(path)
+
+    project.clear()
+    assert dlg._mapping() == {}
+    assert [item.text(0) for item, _, _ in dlg._group_items] == ["Все слои проекта"]
+
+    assert project.read(path)
+    assert list(dlg._mapping().values()) == ["Дороги"]
+    assert dlg._checked_paths() == [["Транспорт"]]
+    dlg.disconnect_project()
+
+
+def test_run_marks_project_dirty(project):
+    project, layers = project
+    dlg = LayerRenamerDialog(get_iface())
+    dlg.set_group_checked([])
+    dlg._add_row("roads", "Автодороги")
+    project.setDirty(False)
+    dlg._run()
+    assert layers["roads"].name() == "Автодороги"
+    assert project.isDirty()

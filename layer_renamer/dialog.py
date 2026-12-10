@@ -34,9 +34,11 @@ class LayerRenamerDialog(QDialog):
         self.setWindowTitle("Переименование слоёв по layer_id")
         self.resize(760, 520)
         self._group_items = []
+        self._loading = False
 
         self.groups_tree = QTreeWidget()
         self.groups_tree.setHeaderHidden(True)
+        self.groups_tree.itemChanged.connect(self._state_changed)
         groups_box = QGroupBox("Группы слоёв")
         groups_layout = QVBoxLayout(groups_box)
         groups_layout.addWidget(self.groups_tree)
@@ -83,12 +85,22 @@ class LayerRenamerDialog(QDialog):
         layout.addWidget(self.button_box)
 
         self.refresh()
+        QgsProject.instance().readProject.connect(self.refresh)
+        QgsProject.instance().cleared.connect(self.refresh)
 
-    def refresh(self):
+    def disconnect_project(self):
+        QgsProject.instance().readProject.disconnect(self.refresh)
+        QgsProject.instance().cleared.disconnect(self.refresh)
+
+    def refresh(self, *args):
         """Reloads the groups and the stored table of the current project."""
         state = self._stored_state()
-        self._fill_groups(state.get("groups", []))
-        self._set_mapping(state.get("mapping", {}))
+        self._loading = True
+        try:
+            self._fill_groups(state.get("groups", []))
+            self._set_mapping(state.get("mapping", {}))
+        finally:
+            self._loading = False
 
     def _stored_state(self):
         stored, _ = QgsProject.instance().readEntry(PROJECT_SCOPE, "state", "")
@@ -103,6 +115,11 @@ class LayerRenamerDialog(QDialog):
         project = QgsProject.instance()
         if project.readEntry(PROJECT_SCOPE, "state", "")[0] != state:
             project.writeEntry(PROJECT_SCOPE, "state", state)
+
+    def _state_changed(self, *args):
+        """Keeps the project entry in sync, so saving the project or switching it never loses or mixes up edits."""
+        if not self._loading:
+            self.store_state()
 
     def done(self, result):
         self.store_state()
@@ -157,8 +174,11 @@ class LayerRenamerDialog(QDialog):
         return row
 
     def _on_item_changed(self, item):
+        if item.column() == NEW_COLUMN:
+            self._state_changed()
         if item.column() != ID_COLUMN:
             return
+        self._state_changed()
         current = self.table.item(item.row(), CURRENT_COLUMN)
         if current is not None:
             key = item.text().strip().casefold()
@@ -172,6 +192,7 @@ class LayerRenamerDialog(QDialog):
     def _remove_selected_rows(self):
         for row in sorted({i.row() for i in self.table.selectedIndexes()}, reverse=True):
             self.table.removeRow(row)
+        self._state_changed()
 
     def _set_mapping(self, mapping):
         self.table.setRowCount(0)
@@ -193,12 +214,14 @@ class LayerRenamerDialog(QDialog):
             QMessageBox.warning(self, self.windowTitle(), "Отметьте хотя бы одну группу слоёв.")
             return
         keys = [key.casefold() for key in self._mapping()]
+        added = set()
         for layer in layers_in_groups(groups):
             layer_id = layer.id().casefold()
-            if not any(key in layer_id for key in keys):
-                pattern = id_pattern(layer.id())
+            pattern = id_pattern(layer.id())
+            if not any(key in layer_id for key in keys) and pattern.casefold() not in added:
                 self._add_row(pattern, layer.name())
-                keys.append(pattern.casefold())
+                added.add(pattern.casefold())
+        self._state_changed()
 
     def _load_from_file(self):
         path, _ = QFileDialog.getOpenFileName(self, "Загрузить соответствия", "", "JSON (*.json)")
@@ -206,6 +229,7 @@ class LayerRenamerDialog(QDialog):
             return
         try:
             self._set_mapping(load_mapping(path))
+            self._state_changed()
         except (OSError, ValueError) as e:
             QMessageBox.critical(self, self.windowTitle(), "Не удалось загрузить файл:\n{}".format(e))
 
@@ -237,6 +261,8 @@ class LayerRenamerDialog(QDialog):
             return
         self.store_state()
         result = rename_layers(layers_in_groups(groups), mapping)
+        if result.updated:
+            QgsProject.instance().setDirty(True)
         for row in range(self.table.rowCount()):
             self._on_item_changed(self.table.item(row, ID_COLUMN))
         self.iface.messageBar().pushMessage(
