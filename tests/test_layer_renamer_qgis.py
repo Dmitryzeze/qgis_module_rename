@@ -329,3 +329,17 @@ def test_embedded_layers_not_renamed(project, tmp_path):
     dlg._run()
     assert layers["roads"].name() == "Автодороги"
     assert embedded.name() == "roads_embedded"
+
+
+def test_deleted_checked_group_selection_not_moved_to_sibling(project):
+    project, layers = project
+    root = project.layerTreeRoot()
+    first, second = root.addGroup("Дубль"), root.addGroup("Дубль")
+    dlg = LayerRenamerDialog(get_iface())
+    dlg.set_group_checked(["Дубль"])
+    dlg.reject()
+    root.removeChildNode(first)
+    reopened = LayerRenamerDialog(get_iface())
+    assert reopened._checked_groups() == []
+    reopened.reject()
+    assert LayerRenamerDialog(get_iface())._checked_groups() == []

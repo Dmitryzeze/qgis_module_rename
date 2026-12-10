@@ -25,6 +25,7 @@ from qgis.PyQt.QtWidgets import (
 from .renamer import id_pattern, layers_in_groups, load_mapping, rename_layers, save_mapping
 
 PROJECT_SCOPE = "layer_renamer"
+CHECKED_PROPERTY = "layer_renamer/checked"
 ID_COLUMN, CURRENT_COLUMN, NEW_COLUMN = range(3)
 
 
@@ -98,7 +99,7 @@ class LayerRenamerDialog(QDialog):
         state = self._stored_state()
         self._loading = True
         try:
-            self._fill_groups(state.get("groups", []))
+            self._fill_groups(state.get("all") is True)
             rows = state.get("rows", [])
             self._set_rows(rows if isinstance(rows, list) else [])
         finally:
@@ -113,10 +114,12 @@ class LayerRenamerDialog(QDialog):
         return state if isinstance(state, dict) else {}
 
     def store_state(self):
-        state = json.dumps({"rows": self._rows(), "groups": self._checked_paths()}, ensure_ascii=False)
+        self._mark_checked_groups()
+        all_checked = bool(self._group_items) and self._group_items[0][0].checkState(0) == Qt.CheckState.Checked
+        state = json.dumps({"rows": self._rows(), "all": all_checked}, ensure_ascii=False)
         project = QgsProject.instance()
         stored, found = project.readEntry(PROJECT_SCOPE, "state", "")
-        if not found and not self._rows() and not self._checked_paths():
+        if not found and not self._rows() and not all_checked:
             return
         if stored != state:
             project.writeEntry(PROJECT_SCOPE, "state", state)
@@ -132,34 +135,43 @@ class LayerRenamerDialog(QDialog):
 
     # Groups
 
-    def _fill_groups(self, checked_paths):
-        checked = set()
-        for path in checked_paths:
-            try:
-                checked.add(tuple((str(name), int(index)) for name, index in path))
-            except (TypeError, ValueError):
-                pass
+    def _fill_groups(self, all_checked):
+        """The root entry is kept in the project state: the layer tree root keeps its properties when the project is cleared."""
         self.groups_tree.clear()
         self._group_items = []
         root = QgsProject.instance().layerTreeRoot()
-        root_item = self._add_group_item(self.groups_tree, root, "Все слои проекта", (), checked)
-        self._add_child_groups(root_item, root, (), checked)
+        root_item = self._add_group_item(self.groups_tree, root, "Все слои проекта", (), all_checked)
+        self._add_child_groups(root_item, root, ())
         self.groups_tree.expandAll()
 
-    def _add_child_groups(self, parent_item, node, path, checked):
+    @staticmethod
+    def _is_marked(group):
+        return str(group.customProperty(CHECKED_PROPERTY, False)).lower() in ("true", "1")
+
+    def _mark_checked_groups(self):
+        """The selection is kept on the group nodes themselves, so it follows the group when siblings are deleted or moved."""
+        for item, group, path in self._group_items:
+            if path and self._in_project(group):
+                checked = item.checkState(0) == Qt.CheckState.Checked
+                if checked and not self._is_marked(group):
+                    group.setCustomProperty(CHECKED_PROPERTY, True)
+                elif not checked and group.customProperty(CHECKED_PROPERTY) is not None:
+                    group.removeCustomProperty(CHECKED_PROPERTY)
+
+    def _add_child_groups(self, parent_item, node, path):
         """A group path is a tuple of (name, n): the n-th child group with that name, so same-named siblings differ."""
         seen = {}
         for child in node.children():
             if QgsLayerTree.isGroup(child):
                 index = seen[child.name()] = seen.get(child.name(), -1) + 1
                 child_path = path + ((child.name(), index),)
-                item = self._add_group_item(parent_item, child, child.name(), child_path, checked)
-                self._add_child_groups(item, child, child_path, checked)
+                item = self._add_group_item(parent_item, child, child.name(), child_path, self._is_marked(child))
+                self._add_child_groups(item, child, child_path)
 
     def _add_group_item(self, parent, group, title, path, checked):
         item = QTreeWidgetItem(parent, [title])
         item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-        item.setCheckState(0, Qt.CheckState.Checked if path in checked else Qt.CheckState.Unchecked)
+        item.setCheckState(0, Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
         self._group_items.append((item, group, path))
         return item
 
