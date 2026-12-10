@@ -284,3 +284,11 @@ def test_all_rows_kept_in_project(project):
     dlg.reject()
     reopened = LayerRenamerDialog(get_iface())
     assert reopened._rows() == [["roads", "Автодороги"], ["roads", "Дороги"], ["", "Реки"]]
+
+
+def test_untouched_dialog_keeps_project_clean(project):
+    project, layers = project
+    project.setDirty(False)
+    dlg = LayerRenamerDialog(get_iface())
+    dlg.reject()
+    assert not project.isDirty()

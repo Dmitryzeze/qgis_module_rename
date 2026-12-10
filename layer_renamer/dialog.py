@@ -115,7 +115,10 @@ class LayerRenamerDialog(QDialog):
     def store_state(self):
         state = json.dumps({"rows": self._rows(), "groups": self._checked_paths()}, ensure_ascii=False)
         project = QgsProject.instance()
-        if project.readEntry(PROJECT_SCOPE, "state", "")[0] != state:
+        stored, found = project.readEntry(PROJECT_SCOPE, "state", "")
+        if not found and not self._rows() and not self._checked_paths():
+            return
+        if stored != state:
             project.writeEntry(PROJECT_SCOPE, "state", state)
 
     def _state_changed(self, *args):
