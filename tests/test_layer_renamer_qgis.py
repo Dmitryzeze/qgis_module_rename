@@ -292,3 +292,19 @@ def test_untouched_dialog_keeps_project_clean(project):
     dlg = LayerRenamerDialog(get_iface())
     dlg.reject()
     assert not project.isDirty()
+
+
+def test_auto_fill_does_not_take_over_existing_rules(project):
+    project, layers = project
+    group = project.layerTreeRoot().addGroup("Новая")
+    covered, uncovered = QgsVectorLayer("Point", "roads_free", "memory"), QgsVectorLayer("Point", "roads_fre", "memory")
+    for layer in (covered, uncovered):
+        project.addMapLayer(layer, False)
+        group.addLayer(layer)
+    dlg = LayerRenamerDialog(get_iface())
+    dlg.set_group_checked(["Новая"])
+    dlg._add_row("free", "Дороги")
+    dlg._add_layers_from_groups()
+    assert dlg._mapping() == {"free": "Дороги"}
+    dlg._run()
+    assert (covered.name(), uncovered.name()) == ("Дороги", "roads_fre")
