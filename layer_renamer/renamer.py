@@ -1,5 +1,7 @@
 import json
+import os
 import re
+import tempfile
 
 _QGIS_ID_SUFFIX = re.compile(r"_[0-9a-f]{8}(_[0-9a-f]{4}){3}_[0-9a-f]{12}$", re.IGNORECASE)
 
@@ -20,8 +22,15 @@ def load_mapping(path):
 
 
 def save_mapping(path, mapping):
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(mapping, f, ensure_ascii=False, indent=2)
+    """Writes to a temporary file first, so a failed write never truncates an existing file."""
+    fd, tmp_path = tempfile.mkstemp(suffix=".json", dir=os.path.dirname(os.path.abspath(path)))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(mapping, f, ensure_ascii=False, indent=2)
+        os.replace(tmp_path, path)
+    except BaseException:
+        os.remove(tmp_path)
+        raise
 
 
 def id_pattern(layer_id):
