@@ -2,6 +2,7 @@ import json
 import os
 
 from qgis.core import Qgis, QgsLayerTree, QgsProject
+from qgis.PyQt import sip
 from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtWidgets import (
     QAbstractItemView,
@@ -137,7 +138,7 @@ class LayerRenamerDialog(QDialog):
         self.groups_tree.clear()
         self._group_items = []
         root = QgsProject.instance().layerTreeRoot()
-        root_item = self._add_group_item(self.groups_tree, "Все слои проекта", (), checked)
+        root_item = self._add_group_item(self.groups_tree, root, "Все слои проекта", (), checked)
         self._add_child_groups(root_item, root, (), checked)
         self.groups_tree.expandAll()
 
@@ -148,33 +149,35 @@ class LayerRenamerDialog(QDialog):
             if QgsLayerTree.isGroup(child):
                 index = seen[child.name()] = seen.get(child.name(), -1) + 1
                 child_path = path + ((child.name(), index),)
-                item = self._add_group_item(parent_item, child.name(), child_path, checked)
+                item = self._add_group_item(parent_item, child, child.name(), child_path, checked)
                 self._add_child_groups(item, child, child_path, checked)
 
-    def _add_group_item(self, parent, title, path, checked):
+    def _add_group_item(self, parent, group, title, path, checked):
         item = QTreeWidgetItem(parent, [title])
         item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
         item.setCheckState(0, Qt.CheckState.Checked if path in checked else Qt.CheckState.Unchecked)
-        self._group_items.append((item, path))
+        self._group_items.append((item, group, path))
         return item
 
     @staticmethod
-    def _find_group(path):
-        node = QgsProject.instance().layerTreeRoot()
-        for name, index in path:
-            groups = [c for c in node.children() if QgsLayerTree.isGroup(c) and c.name() == name]
-            if index >= len(groups):
-                return None
-            node = groups[index]
-        return node
+    def _in_project(group):
+        if sip.isdeleted(group):
+            return False
+        node = group
+        while node.parent() is not None:
+            node = node.parent()
+        return node == QgsProject.instance().layerTreeRoot()
 
     def _checked_groups(self):
-        """Checked groups looked up in the current layer tree; groups deleted since the list was filled are skipped."""
-        groups = (self._find_group(path) for path in self._checked_path_tuples())
-        return [group for group in groups if group is not None]
+        """Checked groups still in the project; groups deleted since the list was filled are skipped."""
+        return [
+            group
+            for item, group, _ in self._group_items
+            if item.checkState(0) == Qt.CheckState.Checked and self._in_project(group)
+        ]
 
     def _checked_path_tuples(self):
-        return [path for item, path in self._group_items if item.checkState(0) == Qt.CheckState.Checked]
+        return [path for item, _, path in self._group_items if item.checkState(0) == Qt.CheckState.Checked]
 
     def _checked_paths(self):
         return [[list(element) for element in path] for path in self._checked_path_tuples()]
@@ -182,7 +185,7 @@ class LayerRenamerDialog(QDialog):
     def set_group_checked(self, names, checked=True):
         """Checks the group reached by following the first child group with each of `names`."""
         path = tuple((name, 0) for name in names)
-        for item, item_path in self._group_items:
+        for item, _, item_path in self._group_items:
             if item_path == path:
                 item.setCheckState(0, Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
 

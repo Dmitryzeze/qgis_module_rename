@@ -84,7 +84,7 @@ def test_mapping_json_roundtrip(tmp_path):
 def test_dialog_fills_table_and_renames(project):
     project, layers = project
     dlg = LayerRenamerDialog(get_iface())
-    titles = [item.text(0) for item, _ in dlg._group_items]
+    titles = [item.text(0) for item, _, _ in dlg._group_items]
     assert titles == ["Все слои проекта", "Транспорт", "Вода"]
 
     dlg.set_group_checked(["Транспорт", "Вода"])
@@ -190,7 +190,7 @@ def test_dialog_follows_project_switch(project, tmp_path):
 
     project.clear()
     assert dlg._mapping() == {}
-    assert [item.text(0) for item, _ in dlg._group_items] == ["Все слои проекта"]
+    assert [item.text(0) for item, _, _ in dlg._group_items] == ["Все слои проекта"]
 
     assert project.read(path)
     assert list(dlg._mapping().values()) == ["Дороги"]
@@ -239,3 +239,22 @@ def test_blank_duplicate_row_keeps_name(project):
     dlg._add_row("roads", "Автодороги")
     dlg._add_row("roads", " ")
     assert dlg._mapping() == {"roads": "Автодороги"}
+
+
+def test_deleted_group_not_replaced_by_same_named_sibling(project):
+    project, layers = project
+    root = project.layerTreeRoot()
+    root.addGroup("Транспорт").addLayer(layers["buildings"])
+    dlg = LayerRenamerDialog(get_iface())
+    dlg.set_group_checked(["Транспорт"])
+    root.removeChildNode(root.findGroup("Транспорт"))
+    assert dlg._checked_groups() == []
+
+
+def test_failed_save_keeps_existing_file(tmp_path):
+    path = str(tmp_path / "layers.json")
+    save_mapping(path, {"roads": "Автодороги"})
+    with pytest.raises(TypeError):
+        save_mapping(path, {"roads": object()})
+    assert load_mapping(path) == {"roads": "Автодороги"}
+    assert os.listdir(str(tmp_path)) == ["layers.json"]
