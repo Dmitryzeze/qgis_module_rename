@@ -273,3 +273,14 @@ def test_auto_fill_leaves_name_blank_for_differently_named_layers(project):
     assert dlg._mapping() == {"roads": "", "rivers": "rivers"}
     dlg._run()
     assert (layers["roads"].name(), other.name()) == ("roads", "Дороги")
+
+
+def test_all_rows_kept_in_project(project):
+    dlg = LayerRenamerDialog(get_iface())
+    dlg._add_row("roads", "Автодороги")
+    dlg._add_row("roads", "Дороги")
+    dlg._add_row("", "Реки")
+    dlg._add_row("", "")
+    dlg.reject()
+    reopened = LayerRenamerDialog(get_iface())
+    assert reopened._rows() == [["roads", "Автодороги"], ["roads", "Дороги"], ["", "Реки"]]

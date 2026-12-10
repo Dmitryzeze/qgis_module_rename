@@ -99,7 +99,8 @@ class LayerRenamerDialog(QDialog):
         self._loading = True
         try:
             self._fill_groups(state.get("groups", []))
-            self._set_mapping(state.get("mapping", {}))
+            rows = state.get("rows", [])
+            self._set_rows(rows if isinstance(rows, list) else [])
         finally:
             self._loading = False
 
@@ -112,7 +113,7 @@ class LayerRenamerDialog(QDialog):
         return state if isinstance(state, dict) else {}
 
     def store_state(self):
-        state = json.dumps({"mapping": self._mapping(), "groups": self._checked_paths()}, ensure_ascii=False)
+        state = json.dumps({"rows": self._rows(), "groups": self._checked_paths()}, ensure_ascii=False)
         project = QgsProject.instance()
         if project.readEntry(PROJECT_SCOPE, "state", "")[0] != state:
             project.writeEntry(PROJECT_SCOPE, "state", state)
@@ -223,9 +224,22 @@ class LayerRenamerDialog(QDialog):
         self._state_changed()
 
     def _set_mapping(self, mapping):
+        self._set_rows(mapping.items())
+
+    def _set_rows(self, rows):
         self.table.setRowCount(0)
-        for layer_id, new_name in mapping.items():
-            self._add_row(layer_id, new_name)
+        for row in rows:
+            if isinstance(row, (list, tuple)) and len(row) == 2:
+                self._add_row(str(row[0]), str(row[1]))
+
+    def _rows(self):
+        """All non-empty table rows as [layer_id part, new name], duplicates and unfinished rows included."""
+        rows = []
+        for row in range(self.table.rowCount()):
+            texts = [item.text() if item else "" for item in (self.table.item(row, ID_COLUMN), self.table.item(row, NEW_COLUMN))]
+            if any(text.strip() for text in texts):
+                rows.append(texts)
+        return rows
 
     def _mapping(self):
         mapping = {}
