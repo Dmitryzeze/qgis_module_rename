@@ -8,6 +8,7 @@ pytest.importorskip("qgis.core")
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from qgis.core import QgsProject, QgsVectorLayer  # noqa: E402
+from qgis.PyQt.QtCore import Qt  # noqa: E402
 from qgis.testing import start_app  # noqa: E402
 from qgis.testing.mocked import get_iface  # noqa: E402
 
@@ -83,7 +84,7 @@ def test_mapping_json_roundtrip(tmp_path):
 def test_dialog_fills_table_and_renames(project):
     project, layers = project
     dlg = LayerRenamerDialog(get_iface())
-    titles = [item.text(0) for item, _, _ in dlg._group_items]
+    titles = [item.text(0) for item, _ in dlg._group_items]
     assert titles == ["Все слои проекта", "Транспорт", "Вода"]
 
     dlg.set_group_checked(["Транспорт", "Вода"])
@@ -110,7 +111,7 @@ def test_dialog_state_saved_in_project(project):
 
     reopened = LayerRenamerDialog(get_iface())
     assert reopened._mapping() == {layers["roads"].id(): "Автодороги"}
-    assert reopened._checked_paths() == [["Транспорт"]]
+    assert reopened._checked_paths() == [[["Транспорт", 0]]]
 
     project.clear()
     reopened.refresh()
@@ -189,11 +190,11 @@ def test_dialog_follows_project_switch(project, tmp_path):
 
     project.clear()
     assert dlg._mapping() == {}
-    assert [item.text(0) for item, _, _ in dlg._group_items] == ["Все слои проекта"]
+    assert [item.text(0) for item, _ in dlg._group_items] == ["Все слои проекта"]
 
     assert project.read(path)
     assert list(dlg._mapping().values()) == ["Дороги"]
-    assert dlg._checked_paths() == [["Транспорт"]]
+    assert dlg._checked_paths() == [[["Транспорт", 0]]]
     dlg.disconnect_project()
 
 
@@ -206,3 +207,35 @@ def test_run_marks_project_dirty(project):
     dlg._run()
     assert layers["roads"].name() == "Автодороги"
     assert project.isDirty()
+
+
+def test_same_named_groups_kept_apart(project):
+    project, layers = project
+    root = project.layerTreeRoot()
+    root.addGroup("Транспорт").addLayer(layers["buildings"])
+    dlg = LayerRenamerDialog(get_iface())
+    dlg._group_items[3][0].setCheckState(0, Qt.CheckState.Checked)  # second "Транспорт"
+    assert dlg._checked_paths() == [[["Транспорт", 1]]]
+    dlg.refresh()
+    assert dlg._checked_paths() == [[["Транспорт", 1]]]
+    assert layers_in_groups(dlg._checked_groups()) == [layers["buildings"]]
+
+
+def test_deleted_group_skipped(project):
+    project, layers = project
+    dlg = LayerRenamerDialog(get_iface())
+    dlg.set_group_checked(["Транспорт", "Вода"])
+    dlg.set_group_checked([])
+    transport = project.layerTreeRoot().findGroup("Транспорт")
+    transport.removeChildNode(transport.findGroup("Вода"))
+    dlg._add_row("rivers", "Реки")
+    dlg._add_row("buildings", "Здания")
+    dlg._run()
+    assert layers["buildings"].name() == "Здания"
+
+
+def test_blank_duplicate_row_keeps_name(project):
+    dlg = LayerRenamerDialog(get_iface())
+    dlg._add_row("roads", "Автодороги")
+    dlg._add_row("roads", " ")
+    assert dlg._mapping() == {"roads": "Автодороги"}
