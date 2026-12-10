@@ -15,7 +15,14 @@ start_app()
 
 import layer_renamer  # noqa: E402
 from layer_renamer.dialog import LayerRenamerDialog  # noqa: E402
-from layer_renamer.renamer import layers_in_groups, load_mapping, rename_layers, save_mapping  # noqa: E402
+from layer_renamer.renamer import (  # noqa: E402
+    id_pattern,
+    layers_in_groups,
+    load_mapping,
+    matching_name,
+    rename_layers,
+    save_mapping,
+)
 
 
 @pytest.fixture
@@ -81,15 +88,17 @@ def test_dialog_fills_table_and_renames(project):
 
     dlg.set_group_checked(["Транспорт", "Вода"])
     dlg._add_layers_from_groups()
-    assert dlg._mapping() == {layers["rivers"].id(): "rivers"}
-    assert dlg.table.item(0, 1).text() == "rivers"
+    assert dlg._mapping() == {"rivers": "rivers"}
+    assert dlg.table.item(0, 1).text() == "1: rivers"
+    dlg._add_layers_from_groups()
+    assert dlg.table.rowCount() == 1
 
     dlg.table.item(0, 2).setText("Реки")
     dlg._add_row(layers["buildings"].id(), "Здания")
     dlg._run()
     assert layers["rivers"].name() == "Реки"
     assert layers["buildings"].name() == "buildings"
-    assert dlg.table.item(0, 1).text() == "Реки"
+    assert dlg.table.item(0, 1).text() == "1: Реки"
 
 
 def test_dialog_state_saved_in_project(project):
@@ -112,7 +121,7 @@ def test_dialog_state_saved_in_project(project):
 def test_unknown_layer_id_marked_in_table(project):
     dlg = LayerRenamerDialog(get_iface())
     dlg._add_row("missing_id", "Имя")
-    assert dlg.table.item(0, 1).text() == "— слоя нет в проекте —"
+    assert dlg.table.item(0, 1).text() == "— нет слоёв —"
 
 
 def test_plugin_loads_and_unloads(project):
@@ -121,3 +130,35 @@ def test_plugin_loads_and_unloads(project):
     plugin.run()
     assert plugin.dialog.isVisible()
     plugin.unload()
+
+
+def test_id_pattern_strips_unique_suffix():
+    assert id_pattern("gis_osm_roads_free_3d648gd") == "gis_osm_roads_free"
+    assert id_pattern("roads_free_3f2a1c9e_8d4b_4c1e_9a7f_2b6d5e8c0a11") == "roads_free"
+    assert id_pattern("roads") == "roads"
+
+
+def test_matching_name_by_part_of_layer_id():
+    mapping = {"gis_osm_roads_free": "Автодороги", "roads": "Дороги", "rail": "  "}
+    assert matching_name("gis_osm_roads_free_3d648gd", mapping) == "Автодороги"
+    assert matching_name("GIS_OSM_ROADS_FREE_1", mapping) == "Автодороги"
+    assert matching_name("osm_roads_2", mapping) == "Дороги"
+    assert matching_name("gis_osm_railways_free_1", mapping) is None
+
+
+def test_rename_by_part_of_layer_id_in_selected_groups():
+    project = QgsProject.instance()
+    project.clear()
+    root = project.layerTreeRoot()
+    inside, outside = root.addGroup("Выбранная"), root.addGroup("Другая")
+    layers = []
+    for group in (inside, inside, outside):
+        layer = QgsVectorLayer("LineString", "gis_osm_roads_free", "memory")
+        project.addMapLayer(layer, False)
+        group.addLayer(layer)
+        layers.append(layer)
+    assert layers[0].id().startswith("gis_osm_roads_free_")
+    result = rename_layers(layers_in_groups([inside]), {"gis_osm_roads_free": "Автодороги"})
+    assert result.updated == 2
+    assert [layer.name() for layer in layers] == ["Автодороги", "Автодороги", "gis_osm_roads_free"]
+    project.clear()

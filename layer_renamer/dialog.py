@@ -21,7 +21,7 @@ from qgis.PyQt.QtWidgets import (
     QVBoxLayout,
 )
 
-from .renamer import layers_in_groups, load_mapping, rename_layers, save_mapping
+from .renamer import id_pattern, layers_in_groups, load_mapping, rename_layers, save_mapping
 
 PROJECT_SCOPE = "layer_renamer"
 ID_COLUMN, CURRENT_COLUMN, NEW_COLUMN = range(3)
@@ -42,7 +42,7 @@ class LayerRenamerDialog(QDialog):
         groups_layout.addWidget(self.groups_tree)
 
         self.table = QTableWidget(0, 3)
-        self.table.setHorizontalHeaderLabels(["layer_id", "Текущее имя", "Новое имя (layer_name)"])
+        self.table.setHorizontalHeaderLabels(["Часть layer_id", "Подходящие слои", "Новое имя (layer_name)"])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.itemChanged.connect(self._on_item_changed)
@@ -50,7 +50,7 @@ class LayerRenamerDialog(QDialog):
         add_btn = QPushButton("Добавить")
         remove_btn = QPushButton("Удалить")
         from_groups_btn = QPushButton("Слои из групп")
-        from_groups_btn.setToolTip("Добавить в таблицу слои отмеченных групп, которых в ней ещё нет")
+        from_groups_btn.setToolTip("Добавить в таблицу ID (без уникального окончания) слоёв отмеченных групп, которые ещё не попадают ни под одну строку")
         load_btn = QPushButton("Загрузить…")
         save_btn = QPushButton("Сохранить…")
         add_btn.clicked.connect(lambda: self._add_row("", ""))
@@ -63,7 +63,7 @@ class LayerRenamerDialog(QDialog):
         for btn in (add_btn, remove_btn, from_groups_btn, load_btn, save_btn):
             buttons_row.addWidget(btn)
 
-        mapping_box = QGroupBox("Соответствие layer_id → имя слоя")
+        mapping_box = QGroupBox("Если layer_id содержит текст → имя слоя")
         mapping_layout = QVBoxLayout(mapping_box)
         mapping_layout.addWidget(self.table)
         mapping_layout.addLayout(buttons_row)
@@ -161,8 +161,13 @@ class LayerRenamerDialog(QDialog):
             return
         current = self.table.item(item.row(), CURRENT_COLUMN)
         if current is not None:
-            layer = QgsProject.instance().mapLayer(item.text().strip())
-            current.setText(layer.name() if layer is not None else "— слоя нет в проекте —")
+            key = item.text().strip().casefold()
+            names = [
+                layer.name()
+                for layer in QgsProject.instance().mapLayers().values()
+                if key and key in layer.id().casefold()
+            ]
+            current.setText("{}: {}".format(len(names), ", ".join(sorted(names))) if names else "— нет слоёв —")
 
     def _remove_selected_rows(self):
         for row in sorted({i.row() for i in self.table.selectedIndexes()}, reverse=True):
@@ -187,10 +192,13 @@ class LayerRenamerDialog(QDialog):
         if not groups:
             QMessageBox.warning(self, self.windowTitle(), "Отметьте хотя бы одну группу слоёв.")
             return
-        existing = set(self._mapping())
+        keys = [key.casefold() for key in self._mapping()]
         for layer in layers_in_groups(groups):
-            if layer.id() not in existing:
-                self._add_row(layer.id(), layer.name())
+            layer_id = layer.id().casefold()
+            if not any(key in layer_id for key in keys):
+                pattern = id_pattern(layer.id())
+                self._add_row(pattern, layer.name())
+                keys.append(pattern.casefold())
 
     def _load_from_file(self):
         path, _ = QFileDialog.getOpenFileName(self, "Загрузить соответствия", "", "JSON (*.json)")

@@ -2,11 +2,11 @@
 name=Layer Renamer
 qgisMinimumVersion=3.22
 qgisMaximumVersion=4.99
-description=Переименование слоёв проекта по их layer_id
+description=Переименование слоёв проекта по части их layer_id
 version=0.1.0
 author=Dmitryzeze
 email=jacquelinevolpone603435@hotmail.com
-about=Меняет имена слоёв (layer_name) в выбранных группах панели слоёв по таблице «layer_id -> новое имя». Таблица и выбранные группы сохраняются в проекте, таблицу можно сохранять и загружать в JSON.
+about=Меняет имена слоёв (layer_name) в выбранных группах панели слоёв, если layer_id содержит текст из таблицы (например, gis_osm_roads_free -> Автодороги). Таблица и выбранные группы сохраняются в проекте, таблицу можно сохранять и загружать в JSON.
 tracker=https://github.com/Dmitryzeze/qgis_module_rename/issues
 repository=https://github.com/Dmitryzeze/qgis_module_rename
 tags=layers,rename,layer tree,group
