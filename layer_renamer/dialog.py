@@ -1,0 +1,241 @@
+import json
+import os
+
+from qgis.core import Qgis, QgsLayerTree, QgsProject
+from qgis.PyQt.QtCore import Qt
+from qgis.PyQt.QtWidgets import (
+    QAbstractItemView,
+    QDialog,
+    QDialogButtonBox,
+    QFileDialog,
+    QGroupBox,
+    QHBoxLayout,
+    QHeaderView,
+    QMessageBox,
+    QPushButton,
+    QSplitter,
+    QTableWidget,
+    QTableWidgetItem,
+    QTreeWidget,
+    QTreeWidgetItem,
+    QVBoxLayout,
+)
+
+from .renamer import layers_in_groups, load_mapping, rename_layers, save_mapping
+
+PROJECT_SCOPE = "layer_renamer"
+ID_COLUMN, CURRENT_COLUMN, NEW_COLUMN = range(3)
+
+
+class LayerRenamerDialog(QDialog):
+    def __init__(self, iface, parent=None):
+        super().__init__(parent)
+        self.iface = iface
+        self.setWindowTitle("Переименование слоёв по layer_id")
+        self.resize(760, 520)
+        self._group_items = []
+
+        self.groups_tree = QTreeWidget()
+        self.groups_tree.setHeaderHidden(True)
+        groups_box = QGroupBox("Группы слоёв")
+        groups_layout = QVBoxLayout(groups_box)
+        groups_layout.addWidget(self.groups_tree)
+
+        self.table = QTableWidget(0, 3)
+        self.table.setHorizontalHeaderLabels(["layer_id", "Текущее имя", "Новое имя (layer_name)"])
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.itemChanged.connect(self._on_item_changed)
+
+        add_btn = QPushButton("Добавить")
+        remove_btn = QPushButton("Удалить")
+        from_groups_btn = QPushButton("Слои из групп")
+        from_groups_btn.setToolTip("Добавить в таблицу слои отмеченных групп, которых в ней ещё нет")
+        load_btn = QPushButton("Загрузить…")
+        save_btn = QPushButton("Сохранить…")
+        add_btn.clicked.connect(lambda: self._add_row("", ""))
+        remove_btn.clicked.connect(self._remove_selected_rows)
+        from_groups_btn.clicked.connect(self._add_layers_from_groups)
+        load_btn.clicked.connect(self._load_from_file)
+        save_btn.clicked.connect(self._save_to_file)
+
+        buttons_row = QHBoxLayout()
+        for btn in (add_btn, remove_btn, from_groups_btn, load_btn, save_btn):
+            buttons_row.addWidget(btn)
+
+        mapping_box = QGroupBox("Соответствие layer_id → имя слоя")
+        mapping_layout = QVBoxLayout(mapping_box)
+        mapping_layout.addWidget(self.table)
+        mapping_layout.addLayout(buttons_row)
+
+        splitter = QSplitter()
+        splitter.addWidget(groups_box)
+        splitter.addWidget(mapping_box)
+        splitter.setSizes([220, 540])
+
+        self.button_box = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        self.run_button = self.button_box.addButton("Переименовать", QDialogButtonBox.ButtonRole.AcceptRole)
+        self.button_box.accepted.connect(self._run)
+        self.button_box.rejected.connect(self.reject)
+
+        layout = QVBoxLayout(self)
+        layout.addWidget(splitter)
+        layout.addWidget(self.button_box)
+
+        self.refresh()
+
+    def refresh(self):
+        """Reloads the groups and the stored table of the current project."""
+        state = self._stored_state()
+        self._fill_groups(state.get("groups", []))
+        self._set_mapping(state.get("mapping", {}))
+
+    def _stored_state(self):
+        stored, _ = QgsProject.instance().readEntry(PROJECT_SCOPE, "state", "")
+        try:
+            state = json.loads(stored) if stored else {}
+        except ValueError:
+            state = {}
+        return state if isinstance(state, dict) else {}
+
+    def store_state(self):
+        state = json.dumps({"mapping": self._mapping(), "groups": self._checked_paths()}, ensure_ascii=False)
+        project = QgsProject.instance()
+        if project.readEntry(PROJECT_SCOPE, "state", "")[0] != state:
+            project.writeEntry(PROJECT_SCOPE, "state", state)
+
+    def done(self, result):
+        self.store_state()
+        super().done(result)
+
+    # Groups
+
+    def _fill_groups(self, checked_paths):
+        checked = {tuple(p) for p in checked_paths if isinstance(p, list)}
+        self.groups_tree.clear()
+        self._group_items = []
+        root = QgsProject.instance().layerTreeRoot()
+        root_item = self._add_group_item(self.groups_tree, root, "Все слои проекта", (), checked)
+        self._add_child_groups(root_item, root, (), checked)
+        self.groups_tree.expandAll()
+
+    def _add_child_groups(self, parent_item, node, path, checked):
+        for child in node.children():
+            if QgsLayerTree.isGroup(child):
+                child_path = path + (child.name(),)
+                item = self._add_group_item(parent_item, child, child.name(), child_path, checked)
+                self._add_child_groups(item, child, child_path, checked)
+
+    def _add_group_item(self, parent, group, title, path, checked):
+        item = QTreeWidgetItem(parent, [title])
+        item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+        item.setCheckState(0, Qt.CheckState.Checked if path in checked else Qt.CheckState.Unchecked)
+        self._group_items.append((item, group, path))
+        return item
+
+    def _checked_groups(self):
+        return [group for item, group, _ in self._group_items if item.checkState(0) == Qt.CheckState.Checked]
+
+    def _checked_paths(self):
+        return [list(path) for item, _, path in self._group_items if item.checkState(0) == Qt.CheckState.Checked]
+
+    def set_group_checked(self, path, checked=True):
+        for item, _, item_path in self._group_items:
+            if item_path == tuple(path):
+                item.setCheckState(0, Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
+
+    # Table
+
+    def _add_row(self, layer_id, new_name):
+        row = self.table.rowCount()
+        self.table.insertRow(row)
+        current = QTableWidgetItem()
+        current.setFlags(current.flags() & ~Qt.ItemFlag.ItemIsEditable)
+        self.table.setItem(row, CURRENT_COLUMN, current)
+        self.table.setItem(row, NEW_COLUMN, QTableWidgetItem(new_name))
+        self.table.setItem(row, ID_COLUMN, QTableWidgetItem(layer_id))
+        return row
+
+    def _on_item_changed(self, item):
+        if item.column() != ID_COLUMN:
+            return
+        current = self.table.item(item.row(), CURRENT_COLUMN)
+        if current is not None:
+            layer = QgsProject.instance().mapLayer(item.text().strip())
+            current.setText(layer.name() if layer is not None else "— слоя нет в проекте —")
+
+    def _remove_selected_rows(self):
+        for row in sorted({i.row() for i in self.table.selectedIndexes()}, reverse=True):
+            self.table.removeRow(row)
+
+    def _set_mapping(self, mapping):
+        self.table.setRowCount(0)
+        for layer_id, new_name in mapping.items():
+            self._add_row(layer_id, new_name)
+
+    def _mapping(self):
+        mapping = {}
+        for row in range(self.table.rowCount()):
+            id_item, name_item = self.table.item(row, ID_COLUMN), self.table.item(row, NEW_COLUMN)
+            layer_id = id_item.text().strip() if id_item else ""
+            if layer_id:
+                mapping[layer_id] = name_item.text() if name_item else ""
+        return mapping
+
+    def _add_layers_from_groups(self):
+        groups = self._checked_groups()
+        if not groups:
+            QMessageBox.warning(self, self.windowTitle(), "Отметьте хотя бы одну группу слоёв.")
+            return
+        existing = set(self._mapping())
+        for layer in layers_in_groups(groups):
+            if layer.id() not in existing:
+                self._add_row(layer.id(), layer.name())
+
+    def _load_from_file(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Загрузить соответствия", "", "JSON (*.json)")
+        if not path:
+            return
+        try:
+            self._set_mapping(load_mapping(path))
+        except (OSError, ValueError) as e:
+            QMessageBox.critical(self, self.windowTitle(), "Не удалось загрузить файл:\n{}".format(e))
+
+    def _save_to_file(self):
+        path, _ = QFileDialog.getSaveFileName(self, "Сохранить соответствия", "", "JSON (*.json)")
+        if not path:
+            return
+        if not path.lower().endswith(".json"):
+            path += ".json"
+            if os.path.exists(path) and QMessageBox.question(
+                self, self.windowTitle(), "Файл «{}» уже существует. Заменить?".format(path)
+            ) != QMessageBox.StandardButton.Yes:
+                return
+        try:
+            save_mapping(path, self._mapping())
+        except OSError as e:
+            QMessageBox.critical(self, self.windowTitle(), "Не удалось сохранить файл:\n{}".format(e))
+
+    # Run
+
+    def _run(self):
+        groups = self._checked_groups()
+        mapping = self._mapping()
+        if not groups:
+            QMessageBox.warning(self, self.windowTitle(), "Отметьте хотя бы одну группу слоёв.")
+            return
+        if not mapping:
+            QMessageBox.warning(self, self.windowTitle(), "Таблица соответствий пуста.")
+            return
+        self.store_state()
+        result = rename_layers(layers_in_groups(groups), mapping)
+        for row in range(self.table.rowCount()):
+            self._on_item_changed(self.table.item(row, ID_COLUMN))
+        self.iface.messageBar().pushMessage(
+            "Layer Renamer",
+            "Переименовано слоёв: {}, уже с нужным именем: {}, без соответствия: {}".format(
+                result.updated, result.unchanged, result.unmapped
+            ),
+            level=Qgis.MessageLevel.Success,
+            duration=10,
+        )
