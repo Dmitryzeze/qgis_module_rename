@@ -258,3 +258,18 @@ def test_failed_save_keeps_existing_file(tmp_path):
         save_mapping(path, {"roads": object()})
     assert load_mapping(path) == {"roads": "Автодороги"}
     assert os.listdir(str(tmp_path)) == ["layers.json"]
+
+
+def test_auto_fill_leaves_name_blank_for_differently_named_layers(project):
+    project, layers = project
+    group = project.layerTreeRoot().findGroup("Транспорт")
+    other = QgsVectorLayer("Point", "roads", "memory")
+    project.addMapLayer(other, False)
+    group.addLayer(other)
+    other.setName("Дороги")
+    dlg = LayerRenamerDialog(get_iface())
+    dlg.set_group_checked(["Транспорт"])
+    dlg._add_layers_from_groups()
+    assert dlg._mapping() == {"roads": "", "rivers": "rivers"}
+    dlg._run()
+    assert (layers["roads"].name(), other.name()) == ("roads", "Дороги")

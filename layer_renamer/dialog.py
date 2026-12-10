@@ -243,13 +243,14 @@ class LayerRenamerDialog(QDialog):
             QMessageBox.warning(self, self.windowTitle(), "Отметьте хотя бы одну группу слоёв.")
             return
         keys = [key.casefold() for key in self._mapping()]
-        added = set()
+        patterns = {}
         for layer in layers_in_groups(groups):
-            layer_id = layer.id().casefold()
-            pattern = id_pattern(layer.id())
-            if not any(key in layer_id for key in keys) and pattern.casefold() not in added:
-                self._add_row(pattern, layer.name())
-                added.add(pattern.casefold())
+            if not any(key in layer.id().casefold() for key in keys):
+                pattern = id_pattern(layer.id())
+                patterns.setdefault(pattern.casefold(), (pattern, set()))[1].add(layer.name())
+        for pattern, names in patterns.values():
+            # Layers sharing a pattern but named differently get a blank name: nothing is renamed until it is filled in.
+            self._add_row(pattern, names.pop() if len(names) == 1 else "")
         self._state_changed()
 
     def _load_from_file(self):
