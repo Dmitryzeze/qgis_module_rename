@@ -308,3 +308,24 @@ def test_auto_fill_does_not_take_over_existing_rules(project):
     assert dlg._mapping() == {"free": "Дороги"}
     dlg._run()
     assert (covered.name(), uncovered.name()) == ("Дороги", "roads_fre")
+
+
+def test_embedded_layers_not_renamed(project, tmp_path):
+    project, layers = project
+    source = QgsProject()
+    source_layer = QgsVectorLayer("Point", "roads_embedded", "memory")
+    source.addMapLayer(source_layer, False)
+    source.layerTreeRoot().addGroup("Источник").addLayer(source_layer)
+    path = str(tmp_path / "source.qgs")
+    assert source.write(path)
+    group = project.createEmbeddedGroup("Источник", path, [])
+    assert group is not None
+    project.layerTreeRoot().addChildNode(group)
+    embedded = project.mapLayer(source_layer.id())
+    assert project.layerIsEmbedded(embedded.id())
+    dlg = LayerRenamerDialog(get_iface())
+    dlg.set_group_checked([])
+    dlg._add_row("roads", "Автодороги")
+    dlg._run()
+    assert layers["roads"].name() == "Автодороги"
+    assert embedded.name() == "roads_embedded"

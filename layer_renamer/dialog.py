@@ -314,15 +314,22 @@ class LayerRenamerDialog(QDialog):
             QMessageBox.warning(self, self.windowTitle(), "Таблица соответствий пуста.")
             return
         self.store_state()
-        result = rename_layers(layers_in_groups(groups), mapping)
+        project = QgsProject.instance()
+        layers = layers_in_groups(groups)
+        # Embedded layers are reloaded from their source project, so a new name would be lost on save.
+        embedded = [layer for layer in layers if project.layerIsEmbedded(layer.id())]
+        result = rename_layers([layer for layer in layers if layer not in embedded], mapping)
         if result.updated:
             QgsProject.instance().setDirty(True)
         for row in range(self.table.rowCount()):
             self._on_item_changed(self.table.item(row, ID_COLUMN))
         self.iface.messageBar().pushMessage(
             "Layer Renamer",
-            "Переименовано слоёв: {}, уже с нужным именем: {}, без соответствия: {}".format(
-                result.updated, result.unchanged, result.unmapped
+            "Переименовано слоёв: {}, уже с нужным именем: {}, без соответствия: {}{}".format(
+                result.updated,
+                result.unchanged,
+                result.unmapped,
+                ", встроенных из других проектов (не меняются): {}".format(len(embedded)) if embedded else "",
             ),
             level=Qgis.MessageLevel.Success,
             duration=10,
