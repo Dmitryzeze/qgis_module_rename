@@ -1,0 +1,201 @@
+import os
+
+from qgis.core import Qgis, QgsLayerTree, QgsProject
+from qgis.PyQt.QtCore import QSettings, Qt
+from qgis.PyQt.QtWidgets import (
+    QDialog,
+    QDialogButtonBox,
+    QFileDialog,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QTreeWidget,
+    QTreeWidgetItem,
+    QVBoxLayout,
+)
+
+from .export import build_mapping, id_pattern, save_mapping
+
+SETTINGS_FILE = "layer_name_exporter/file"
+LAYER_COLUMN, KEY_COLUMN = range(2)
+
+
+class LayerNameExporterDialog(QDialog):
+    def __init__(self, iface, parent=None):
+        super().__init__(parent)
+        self.iface = iface
+        self.setWindowTitle("Выгрузка имён слоёв в JSON")
+        self.resize(760, 560)
+        self._layer_items = []
+
+        self.file_edit = QLineEdit(QSettings().value(SETTINGS_FILE, "", type=str))
+        self.file_edit.setPlaceholderText("Файл .json для Layer Renamer")
+        browse_btn = QPushButton("Обзор…")
+        browse_btn.clicked.connect(self._browse)
+        file_row = QHBoxLayout()
+        file_row.addWidget(QLabel("Файл:"))
+        file_row.addWidget(self.file_edit, 1)
+        file_row.addWidget(browse_btn)
+
+        info = QLabel(
+            "Для каждого отмеченного слоя в файл записывается строка «часть layer_id → имя слоя». "
+            "Часть layer_id — ID слоя без уникального окончания, её можно поправить. "
+            "Файл загружается в Layer Renamer кнопкой загрузки таблицы."
+        )
+        info.setWordWrap(True)
+
+        self.tree = QTreeWidget()
+        self.tree.setHeaderLabels(["Слой (имя)", "Часть layer_id"])
+        for column in (LAYER_COLUMN, KEY_COLUMN):
+            self.tree.header().setSectionResizeMode(column, QHeaderView.ResizeMode.Stretch)
+
+        all_btn = QPushButton("Отметить все")
+        all_btn.clicked.connect(lambda: self._set_all_checked(True))
+        none_btn = QPushButton("Снять все")
+        none_btn.clicked.connect(lambda: self._set_all_checked(False))
+        select_row = QHBoxLayout()
+        select_row.addWidget(all_btn)
+        select_row.addWidget(none_btn)
+        select_row.addStretch(1)
+
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        export_btn = buttons.addButton("Выгрузить", QDialogButtonBox.ButtonRole.ApplyRole)
+        export_btn.clicked.connect(self._run)
+        buttons.rejected.connect(self.reject)
+
+        layout = QVBoxLayout(self)
+        layout.addLayout(file_row)
+        layout.addWidget(info)
+        layout.addWidget(self.tree, 1)
+        layout.addLayout(select_row)
+        layout.addWidget(buttons)
+
+        project = QgsProject.instance()
+        project.readProject.connect(self.refresh)
+        project.cleared.connect(self.refresh)
+        project.layerTreeRoot().addedChildren.connect(self.refresh)
+        project.layerTreeRoot().removedChildren.connect(self.refresh)
+        self.refresh()
+
+    def disconnect_project(self):
+        project = QgsProject.instance()
+        root = project.layerTreeRoot()
+        for signal in (project.readProject, project.cleared, root.addedChildren, root.removedChildren):
+            try:
+                signal.disconnect(self.refresh)
+            except TypeError:
+                pass
+
+    # File
+
+    def _browse(self):
+        path, _ = QFileDialog.getSaveFileName(self, "Файл для Layer Renamer", self.file_edit.text(), "JSON (*.json)")
+        if path:
+            self.set_file(path)
+
+    def set_file(self, path):
+        self.file_edit.setText(path)
+
+    # Layers
+
+    def refresh(self, *args):
+        """Rebuilds the layer list; checks and edited keys stay. Layers not listed before (all on first build) are checked."""
+        check_all = not self._layer_items
+        checked = set(self._checked_layer_ids())
+        known = {layer_id for _, layer_id, _ in self._layer_items}
+        keys = {
+            layer_id: edit.text() for _, layer_id, edit in self._layer_items if edit.text() != id_pattern(layer_id)
+        }
+        self.tree.clear()
+        self._layer_items = []
+        self._add_children(self.tree.invisibleRootItem(), QgsProject.instance().layerTreeRoot(), checked, keys, check_all, known)
+        self.tree.expandAll()
+
+    def _add_children(self, parent_item, node, checked, keys, check_all, known):
+        for child in node.children():
+            if QgsLayerTree.isGroup(child):
+                item = QTreeWidgetItem(parent_item, [child.name()])
+                item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsAutoTristate)
+                item.setCheckState(LAYER_COLUMN, Qt.CheckState.Unchecked)
+                self._add_children(item, child, checked, keys, check_all, known)
+            elif QgsLayerTree.isLayer(child) and child.layer() is not None:
+                layer_id = child.layerId()
+                if any(layer_id == lid for _, lid, _ in self._layer_items):
+                    continue
+                new = check_all or layer_id not in known
+                self._add_layer_item(parent_item, child.layer(), new or layer_id in checked, keys)
+
+    def _add_layer_item(self, parent_item, layer, checked, keys):
+        item = QTreeWidgetItem(parent_item, [layer.name()])
+        item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+        item.setCheckState(LAYER_COLUMN, Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
+        item.setToolTip(LAYER_COLUMN, layer.id())
+        edit = QLineEdit(keys.get(layer.id(), id_pattern(layer.id())))
+        self.tree.setItemWidget(item, KEY_COLUMN, edit)
+        self._layer_items.append((item, layer.id(), edit))
+
+    def _checked_layer_ids(self):
+        return [lid for item, lid, _ in self._layer_items if item.checkState(LAYER_COLUMN) == Qt.CheckState.Checked]
+
+    def _set_all_checked(self, checked):
+        state = Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked
+        for item, _, _ in self._layer_items:
+            item.setCheckState(LAYER_COLUMN, state)
+
+    def set_layer_checked(self, layer_id, checked=True):
+        for item, lid, _ in self._layer_items:
+            if lid == layer_id:
+                item.setCheckState(LAYER_COLUMN, Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
+
+    def set_key(self, layer_id, key):
+        for _, lid, edit in self._layer_items:
+            if lid == layer_id:
+                edit.setText(key)
+
+    def key(self, layer_id):
+        for _, lid, edit in self._layer_items:
+            if lid == layer_id:
+                return edit.text()
+        return None
+
+    # Export
+
+    def _run(self):
+        path = self.file_edit.text().strip()
+        if not path:
+            QMessageBox.warning(self, self.windowTitle(), "Укажите файл .json.")
+            return
+        if not path.lower().endswith(".json"):
+            path += ".json"
+            self.file_edit.setText(path)
+        project = QgsProject.instance()
+        pairs = []
+        for item, layer_id, edit in self._layer_items:
+            layer = project.mapLayer(layer_id)
+            if layer is not None and item.checkState(LAYER_COLUMN) == Qt.CheckState.Checked:
+                pairs.append((edit.text(), layer.name()))
+        mapping, conflicts = build_mapping(pairs)
+        if not mapping:
+            QMessageBox.warning(self, self.windowTitle(), "Отметьте слои с заполненной частью layer_id.")
+            return
+        if os.path.exists(path):
+            answer = QMessageBox.question(self, self.windowTitle(), "Файл уже есть:\n{}\n\nПерезаписать его?".format(path))
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+        try:
+            folder = os.path.dirname(os.path.abspath(path))
+            os.makedirs(folder, exist_ok=True)
+            save_mapping(path, mapping)
+        except (OSError, ValueError) as e:
+            QMessageBox.warning(self, self.windowTitle(), "Не удалось сохранить файл: {}".format(e))
+            return
+        QSettings().setValue(SETTINGS_FILE, path)
+        lines = ["Сохранено строк: {} в файл {}".format(len(mapping), path)]
+        if conflicts:
+            shown = "; ".join("{}: {}".format(key, " / ".join(names)) for key, names in conflicts)
+            lines.append("У слоёв одинаковая часть layer_id, но разные имена, записано первое: " + shown)
+        level = Qgis.MessageLevel.Warning if conflicts else Qgis.MessageLevel.Success
+        self.iface.messageBar().pushMessage("Layer Name Exporter", "\n".join(lines), level=level, duration=15)
