@@ -249,3 +249,15 @@ def test_style_with_unsupported_encoding_does_not_stop_batch(folder, encoding):
     first, roads = add_layer("odd"), add_layer("gis_osm_roads_free_1")
     result = apply_styles([(first, str(odd)), (roads, os.path.join(str(folder), ROADS_STYLE))])
     assert "gis_osm_roads_free_1" in result.applied
+
+
+def test_refresh_keeps_manual_style_choices(folder):
+    roads, water = add_layer("gis_osm_roads_free_1"), add_layer("gis_osm_water_a_free_1", "Polygon")
+    dlg = StyleApplierDialog(get_iface())
+    dlg.set_folder(str(folder))
+    other = next(p for p in dlg._styles if p != dlg.chosen_style(water.id()))
+    for _, layer_id, combo in dlg._layer_items:
+        combo.setCurrentIndex(0 if layer_id == roads.id() else combo.findData(other))
+    dlg.refresh()
+    assert dlg.chosen_style(roads.id()) is None
+    assert dlg.chosen_style(water.id()) == other

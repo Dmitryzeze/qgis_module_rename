@@ -106,6 +106,7 @@ class StyleApplierDialog(QDialog):
     def refresh(self, *args):
         """Rescans the folder and rebuilds the layer list; checked layers stay checked."""
         checked = set(self._checked_layer_ids())
+        manual = self._manual_choices()
         folder = self.folder_edit.text().strip()
         self._styles = find_styles(folder)
         if not folder:
@@ -120,22 +121,31 @@ class StyleApplierDialog(QDialog):
             )
         self.tree.clear()
         self._layer_items = []
-        self._add_children(self.tree.invisibleRootItem(), QgsProject.instance().layerTreeRoot(), checked)
+        self._add_children(self.tree.invisibleRootItem(), QgsProject.instance().layerTreeRoot(), checked, manual)
         self.tree.expandAll()
 
-    def _add_children(self, parent_item, node, checked):
+    def _manual_choices(self):
+        """Layer id -> style chosen in the list where it differs from the automatic match (None: do not apply)."""
+        project, manual = QgsProject.instance(), {}
+        for _, layer_id, combo in self._layer_items:
+            layer = project.mapLayer(layer_id)
+            if layer is not None and combo.currentData() != match_style(layer_texts(layer), self._styles):
+                manual[layer_id] = combo.currentData()
+        return manual
+
+    def _add_children(self, parent_item, node, checked, manual):
         for child in node.children():
             if QgsLayerTree.isGroup(child):
                 item = QTreeWidgetItem(parent_item, [child.name()])
                 item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsAutoTristate)
                 item.setCheckState(LAYER_COLUMN, Qt.CheckState.Unchecked)
-                self._add_children(item, child, checked)
+                self._add_children(item, child, checked, manual)
             elif QgsLayerTree.isLayer(child):
                 layer = child.layer()
                 if layer is not None and isinstance(layer, QgsVectorLayer) and layer.isSpatial():
-                    self._add_layer_item(parent_item, layer, layer.id() in checked)
+                    self._add_layer_item(parent_item, layer, layer.id() in checked, manual)
 
-    def _add_layer_item(self, parent_item, layer, checked):
+    def _add_layer_item(self, parent_item, layer, checked, manual):
         item = QTreeWidgetItem(parent_item, [layer.name()])
         item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
         item.setCheckState(LAYER_COLUMN, Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
@@ -144,6 +154,8 @@ class StyleApplierDialog(QDialog):
         for path in self._styles:
             combo.addItem("{} [{}]".format(os.path.basename(path), style_key(path)), path)
         matched = match_style(layer_texts(layer), self._styles)
+        if layer.id() in manual and (manual[layer.id()] is None or manual[layer.id()] in self._styles):
+            matched = manual[layer.id()]
         if matched is not None:
             combo.setCurrentIndex(self._styles.index(matched) + 1)
         self.tree.setItemWidget(item, STYLE_COLUMN, combo)
