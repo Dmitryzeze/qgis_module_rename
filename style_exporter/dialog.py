@@ -121,12 +121,7 @@ class StyleExporterDialog(QDialog):
         self.tree.expandAll()
 
     def _edited_keys(self):
-        project, keys = QgsProject.instance(), {}
-        for _, layer_id, edit in self._layer_items:
-            layer = project.mapLayer(layer_id)
-            if layer is not None and edit.text() != layer_key(layer):
-                keys[layer_id] = edit.text()
-        return keys
+        return {layer_id: edit.text() for _, layer_id, edit in self._layer_items if edit.text() != edit.default_key}
 
     def _add_children(self, parent_item, node, checked, keys, check_all, known):
         for child in node.children():
@@ -148,6 +143,7 @@ class StyleExporterDialog(QDialog):
         key = keys.get(layer.id(), layer_key(layer))
         item.setText(FILE_COLUMN, style_file_name(layer.name(), key))
         edit = QLineEdit(key)
+        edit.default_key = layer_key(layer)
         edit.textChanged.connect(lambda text, it=item, name=layer.name(): it.setText(FILE_COLUMN, style_file_name(name, text)))
         self.tree.setItemWidget(item, KEY_COLUMN, edit)
         self._layer_items.append((item, layer.id(), edit))
