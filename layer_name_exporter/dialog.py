@@ -102,36 +102,40 @@ class LayerNameExporterDialog(QDialog):
     # Layers
 
     def refresh(self, *args):
-        """Rebuilds the layer list; checks and edited keys stay. Layers not listed before (all on first build) are checked."""
-        check_all = not self._layer_items
-        checked = set(self._checked_layer_ids())
-        known = {layer_id for _, layer_id, _ in self._layer_items}
-        keys = {
-            layer_id: edit.text() for _, layer_id, edit in self._layer_items if edit.text() != id_pattern(layer_id)
-        }
+        """Rebuilds the layer list; checks and edited keys stay. A layer listed under several groups keeps each row's
+        own state; a layer not listed before (all on first build) is checked."""
+        state = {"check_all": not self._layer_items, "rows": {}, "layers": {}}
+        for item, layer_id, edit in self._layer_items:
+            checked = item.checkState(LAYER_COLUMN) == Qt.CheckState.Checked
+            key = edit.text() if edit.text() != id_pattern(layer_id) else None
+            state["rows"][(item.data(LAYER_COLUMN, Qt.ItemDataRole.UserRole), layer_id)] = (checked, key)
+            was_checked, was_key = state["layers"].get(layer_id, (False, None))
+            state["layers"][layer_id] = (was_checked or checked, was_key or key)
         self.tree.clear()
         self._layer_items = []
-        self._add_children(self.tree.invisibleRootItem(), QgsProject.instance().layerTreeRoot(), checked, keys, check_all, known)
+        self._add_children(self.tree.invisibleRootItem(), QgsProject.instance().layerTreeRoot(), state, "")
         self.tree.expandAll()
 
-    def _add_children(self, parent_item, node, checked, keys, check_all, known):
+    def _add_children(self, parent_item, node, state, path):
         for child in node.children():
             if QgsLayerTree.isGroup(child):
                 item = QTreeWidgetItem(parent_item, [child.name()])
                 item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsAutoTristate)
                 item.setCheckState(LAYER_COLUMN, Qt.CheckState.Unchecked)
-                self._add_children(item, child, checked, keys, check_all, known)
+                self._add_children(item, child, state, path + "/" + child.name())
             elif QgsLayerTree.isLayer(child) and child.layer() is not None:
                 layer_id = child.layerId()
-                new = check_all or layer_id not in known
-                self._add_layer_item(parent_item, child.layer(), new or layer_id in checked, keys)
+                default = (True, None) if state["check_all"] else state["layers"].get(layer_id, (True, None))
+                checked, key = state["rows"].get((path, layer_id), default)
+                self._add_layer_item(parent_item, child.layer(), checked, key, path)
 
-    def _add_layer_item(self, parent_item, layer, checked, keys):
+    def _add_layer_item(self, parent_item, layer, checked, key, path):
         item = QTreeWidgetItem(parent_item, [layer.name()])
         item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
         item.setCheckState(LAYER_COLUMN, Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
         item.setToolTip(LAYER_COLUMN, layer.id())
-        edit = QLineEdit(keys.get(layer.id(), id_pattern(layer.id())))
+        item.setData(LAYER_COLUMN, Qt.ItemDataRole.UserRole, path)
+        edit = QLineEdit(key or id_pattern(layer.id()))
         self.tree.setItemWidget(item, KEY_COLUMN, edit)
         self._layer_items.append((item, layer.id(), edit))
 

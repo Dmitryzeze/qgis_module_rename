@@ -141,3 +141,22 @@ def test_layer_in_two_groups_exported_from_either(tmp_path):
     dialog.set_file(path)
     dialog._run()
     assert read(path) == {id_pattern(layer.id()): "Автодороги"}
+
+
+def test_refresh_keeps_rows_of_shared_layer_apart(tmp_path):
+    root = QgsProject.instance().layerTreeRoot()
+    first, second = root.addGroup("Первая"), root.addGroup("Вторая")
+    layer = add_layer("Автодороги", first)
+    second.addLayer(layer)
+    dialog = LayerNameExporterDialog(get_iface())
+    rows = [(item, edit) for item, lid, edit in dialog._layer_items if lid == layer.id()]
+    rows[0][0].setCheckState(0, Qt.CheckState.Unchecked)
+    rows[0][1].setText("excluded")
+    add_layer("Другой", root)
+    rows = [(item, edit) for item, lid, edit in dialog._layer_items if lid == layer.id()]
+    assert [item.checkState(0) for item, _ in rows] == [Qt.CheckState.Unchecked, Qt.CheckState.Checked]
+    assert [edit.text() for _, edit in rows] == ["excluded", id_pattern(layer.id())]
+    path = str(tmp_path / "names.json")
+    dialog.set_file(path)
+    dialog._run()
+    assert "excluded" not in read(path)
