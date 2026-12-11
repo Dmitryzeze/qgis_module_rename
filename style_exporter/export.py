@@ -63,6 +63,18 @@ def export_styles(pairs, folder, result=None):
         else:
             result.failed.append("{}: {}".format(layer.name(), message))
     return result
+def _replace_file(src, path):
+    """Copies `src` next to `path` first, so a failed copy (e.g. to another drive) keeps an existing file whole."""
+    fd, tmp_path = tempfile.mkstemp(suffix=".qml", dir=os.path.dirname(os.path.abspath(path)))
+    os.close(fd)
+    try:
+        shutil.copyfile(src, tmp_path)
+        os.replace(tmp_path, path)
+    except BaseException:
+        os.remove(tmp_path)
+        raise
+
+
 def _save_style(layer, path):
     """saveNamedStyle cuts some providers' paths at '|' or '?'; saving into a fresh temporary folder and moving
     the file keeps it exactly at `path`."""
@@ -74,7 +86,7 @@ def _save_style(layer, path):
             return message, False
         if not os.path.isfile(tmp_path):
             return "QGIS не создал файл стиля", False
-        shutil.move(tmp_path, path)
+        _replace_file(tmp_path, path)
         return message, True
     except OSError as e:
         return str(e), False

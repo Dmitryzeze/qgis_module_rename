@@ -217,3 +217,21 @@ def test_default_key_follows_source_change(tmp_path):
     dialog.refresh()
     assert dialog.key(layer.id()) == "new_roads"
     dialog.disconnect_project()
+
+
+def test_failed_overwrite_keeps_existing_style(tmp_path, monkeypatch):
+    import style_exporter.export as export
+
+    layer = add_layer("Дороги")
+    target = tmp_path / "Дороги (k).qml"
+    target.write_text("old", encoding="utf-8")
+
+    def broken_copy(src, dst):
+        open(dst, "w").close()
+        raise OSError("disk full")
+
+    monkeypatch.setattr(export.shutil, "copyfile", broken_copy)
+    result = export_styles([(layer, target.name)], str(tmp_path))
+    assert result.failed and not result.saved
+    assert target.read_text(encoding="utf-8") == "old"
+    assert os.listdir(str(tmp_path)) == [target.name]
