@@ -160,3 +160,8 @@ def test_refresh_keeps_rows_of_shared_layer_apart(tmp_path):
     dialog.set_file(path)
     dialog._run()
     assert "excluded" not in read(path)
+
+
+def test_layer_name_spaces_kept():
+    mapping, _ = build_mapping([(" roads ", " Автодороги ")])
+    assert mapping == {"roads": " Автодороги "}

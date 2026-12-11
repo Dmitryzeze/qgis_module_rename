@@ -18,11 +18,11 @@ def build_mapping(pairs):
     """(key, layer name) pairs -> ({key: name}, conflicts).
 
     Keys are compared ignoring case, as Layer Renamer does. When one key comes with different names the first
-    name is kept and the key goes to `conflicts` as (key, [names]). Blank keys or names are skipped."""
+    name is kept and the key goes to `conflicts` as (key, [names]). Blank keys or names are skipped; names are kept as they are, spaces included."""
     mapping, keys, names = {}, {}, {}
     for key, name in pairs:
-        key, name = key.strip(), name.strip()
-        if not key or not name:
+        key = key.strip()
+        if not key or not name.strip():
             continue
         folded = key.casefold()
         if folded not in keys:
