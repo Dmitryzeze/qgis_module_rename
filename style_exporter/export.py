@@ -2,6 +2,7 @@ import os
 import re
 import shutil
 import tempfile
+import xml.etree.ElementTree as ET
 
 from qgis.core import QgsProviderRegistry
 
@@ -86,6 +87,10 @@ def _save_style(layer, path):
             return message, False
         if not os.path.isfile(tmp_path):
             return "QGIS не создал файл стиля", False
+        try:
+            ET.parse(tmp_path)
+        except ET.ParseError as e:
+            return "QGIS записал неполный файл стиля: {}".format(e), False
         _replace_file(tmp_path, path)
         return message, True
     except OSError as e:

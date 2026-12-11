@@ -235,3 +235,20 @@ def test_failed_overwrite_keeps_existing_style(tmp_path, monkeypatch):
     assert result.failed and not result.saved
     assert target.read_text(encoding="utf-8") == "old"
     assert os.listdir(str(tmp_path)) == [target.name]
+
+
+def test_incomplete_style_does_not_replace_existing(tmp_path):
+    class TruncatingLayer:
+        def name(self):
+            return "Дороги"
+
+        def saveNamedStyle(self, path):
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("<qgis><renderer-v2")
+            return "", True
+
+    target = tmp_path / "Дороги (k).qml"
+    target.write_text("old", encoding="utf-8")
+    result = export_styles([(TruncatingLayer(), target.name)], str(tmp_path))
+    assert result.failed and not result.saved
+    assert target.read_text(encoding="utf-8") == "old"
