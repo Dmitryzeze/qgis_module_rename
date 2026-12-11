@@ -1,0 +1,165 @@
+"""Run with the Python interpreter shipped with QGIS (QT_QPA_PLATFORM=offscreen works)."""
+import os
+import sys
+
+import pytest
+
+pytest.importorskip("qgis.core")
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from qgis.core import QgsLineSymbol, QgsProject, QgsRuleBasedRenderer, QgsVectorLayer  # noqa: E402
+from qgis.testing import start_app  # noqa: E402
+from qgis.testing.mocked import get_iface  # noqa: E402
+
+start_app()
+
+import style_applier  # noqa: E402
+from style_applier.dialog import StyleApplierDialog  # noqa: E402
+from style_applier.styles import (  # noqa: E402
+    apply_styles,
+    find_styles,
+    layer_texts,
+    match_style,
+    style_geometry_type,
+    style_key,
+)
+
+ROADS_STYLE = "Автодороги (gis_osm_roads_free_1).qml"
+
+
+def write_style(folder, file_name, geometry="LineString"):
+    """Saves a rule-based style with one rule on fclass, like the user's styles."""
+    layer = QgsVectorLayer(geometry + "?field=fclass:string", "style", "memory")
+    root = QgsRuleBasedRenderer.Rule(None)
+    if geometry == "LineString":
+        root.appendChild(QgsRuleBasedRenderer.Rule(QgsLineSymbol(), 0, 0, "\"fclass\" = 'primary'", "регионального значения"))
+        layer.setRenderer(QgsRuleBasedRenderer(root))
+    path = os.path.join(str(folder), file_name)
+    _, ok = layer.saveNamedStyle(path)
+    assert ok
+    return path
+
+
+def add_layer(name, geometry="LineString", fields="?field=fclass:string"):
+    layer = QgsVectorLayer(geometry + fields, name, "memory")
+    QgsProject.instance().addMapLayer(layer)
+    return layer
+
+
+@pytest.fixture
+def folder(tmp_path):
+    QgsProject.instance().clear()
+    write_style(tmp_path, ROADS_STYLE)
+    write_style(tmp_path, "Здания (gis_osm_buildings_a_free_1).qml", "Polygon")
+    write_style(tmp_path, "Точки интереса (gis_osm_pois_free_1).qml", "Point")
+    write_style(tmp_path, "Площадные точки интереса (gis_osm_pois_a_free_1).qml", "Polygon")
+    (tmp_path / "readme.txt").write_text("not a style")
+    return tmp_path
+
+
+def test_style_key():
+    assert style_key(ROADS_STYLE) == "gis_osm_roads_free"
+    assert style_key(r"C:\styles\Здания (gis_osm_buildings_a_free_1).qml") == "gis_osm_buildings_a_free"
+    assert style_key("Реки.qml") == "Реки"
+    assert style_key("roads (x) (gis_osm_roads_free).QML") == "gis_osm_roads_free"
+
+
+def test_find_styles_only_qml(folder):
+    assert [os.path.basename(p) for p in find_styles(str(folder))] == [
+        ROADS_STYLE,
+        "Здания (gis_osm_buildings_a_free_1).qml",
+        "Площадные точки интереса (gis_osm_pois_a_free_1).qml",
+        "Точки интереса (gis_osm_pois_free_1).qml",
+    ]
+    assert find_styles(str(folder / "missing")) == []
+
+
+def test_match_style(folder):
+    styles = find_styles(str(folder))
+    roads = os.path.join(str(folder), ROADS_STYLE)
+    assert match_style(["gis_osm_roads_free_3d648gd"], styles) == roads
+    assert match_style(["Дороги", "GIS_OSM_ROADS_FREE_1"], styles) == roads
+    assert os.path.basename(match_style(["gis_osm_pois_a_free_1_abc"], styles)).startswith("Площадные")
+    assert os.path.basename(match_style(["gis_osm_pois_free_1_abc"], styles)).startswith("Точки")
+    assert match_style(["gis_osm_water_a_free_1"], styles) is None
+
+
+def test_layer_texts_include_source_file_and_sublayer():
+    layer = QgsVectorLayer("LineString", "Дороги", "memory")
+    texts = layer_texts(layer)
+    assert layer.id() in texts and "Дороги" in texts
+    gpkg = QgsVectorLayer(r"C:\data\osm.gpkg|layername=gis_osm_roads_free_1", "Дороги", "ogr")
+    assert {"osm", "gis_osm_roads_free_1"} <= set(layer_texts(gpkg))
+
+
+def test_style_geometry_type(folder):
+    assert style_geometry_type(os.path.join(str(folder), ROADS_STYLE)) == 1
+    assert style_geometry_type(str(folder / "readme.txt")) is None
+
+
+def test_apply_styles_skips_other_geometry(folder):
+    roads = add_layer("gis_osm_roads_free_1")
+    polygons = add_layer("площади", "Polygon")
+    no_fclass = add_layer("линии", fields="")
+    path = os.path.join(str(folder), ROADS_STYLE)
+    result = apply_styles([(roads, path), (polygons, path), (no_fclass, path)])
+    assert result.applied == ["gis_osm_roads_free_1", "линии"]
+    assert result.wrong_geometry == ["площади"]
+    assert result.without_fclass == ["линии"]
+    assert roads.renderer().type() == "RuleRenderer"
+    assert roads.renderer().rootRule().children()[0].filterExpression() == "\"fclass\" = 'primary'"
+    assert polygons.renderer().type() != "RuleRenderer"
+
+
+def test_dialog_applies_to_checked_layers_only(folder):
+    roads = add_layer("gis_osm_roads_free_1")
+    other_roads = add_layer("Дороги (gis_osm_roads_free_1)")
+    water = add_layer("gis_osm_water_a_free_1", "Polygon")
+    iface = get_iface()
+    dlg = StyleApplierDialog(iface)
+    dlg.set_folder(str(folder))
+    assert dlg.chosen_style(roads.id()) == os.path.join(str(folder), ROADS_STYLE)
+    assert dlg.chosen_style(water.id()) is None
+    dlg.set_layer_checked(roads.id())
+    dlg._run()
+    assert roads.renderer().type() == "RuleRenderer"
+    assert other_roads.renderer().type() != "RuleRenderer"
+    assert QgsProject.instance().isDirty()
+
+
+def test_check_matched_and_refresh_keeps_checks(folder):
+    roads = add_layer("gis_osm_roads_free_1")
+    water = add_layer("gis_osm_water_a_free_1", "Polygon")
+    dlg = StyleApplierDialog(get_iface())
+    dlg.set_folder(str(folder))
+    dlg._check_matched()
+    assert dlg._checked_layer_ids() == [roads.id()]
+    dlg.refresh()
+    assert dlg._checked_layer_ids() == [roads.id()]
+    assert water.id() not in dlg._checked_layer_ids()
+
+
+def test_removed_layer_skipped(folder):
+    roads = add_layer("gis_osm_roads_free_1")
+    gone = add_layer("gis_osm_roads_free_2")
+    dlg = StyleApplierDialog(get_iface())
+    dlg.set_folder(str(folder))
+    dlg._check_matched()
+    QgsProject.instance().removeMapLayer(gone.id())
+    dlg._run()
+    assert roads.renderer().type() == "RuleRenderer"
+
+
+def test_folder_remembered(folder):
+    StyleApplierDialog(get_iface()).set_folder(str(folder))
+    assert StyleApplierDialog(get_iface()).folder_edit.text() == str(folder)
+
+
+def test_plugin_loads():
+    iface = get_iface()
+    plugin = style_applier.classFactory(iface)
+    plugin.initGui()
+    plugin.run()
+    assert plugin.dialog.isVisible()
+    plugin.unload()
+    assert plugin.dialog is None

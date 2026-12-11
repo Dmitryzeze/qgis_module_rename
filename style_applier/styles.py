@@ -1,0 +1,79 @@
+import os
+import re
+import xml.etree.ElementTree as ET
+
+_KEY_IN_BRACKETS = re.compile(r"\(([^()]*)\)\s*$")
+_NUMBER_SUFFIX = re.compile(r"_\d+$")
+
+
+def style_key(path):
+    """'Автодороги (gis_osm_roads_free_1).qml' -> 'gis_osm_roads_free'; without brackets the whole file name is the key."""
+    name = os.path.splitext(os.path.basename(path))[0].strip()
+    match = _KEY_IN_BRACKETS.search(name)
+    key = (match.group(1) if match else name).strip()
+    return _NUMBER_SUFFIX.sub("", key) or key
+
+
+def find_styles(folder):
+    """Paths of the .qml files in `folder`, sorted by file name."""
+    if not folder or not os.path.isdir(folder):
+        return []
+    names = sorted((n for n in os.listdir(folder) if n.lower().endswith(".qml")), key=str.casefold)
+    return [os.path.join(folder, n) for n in names if os.path.isfile(os.path.join(folder, n))]
+
+
+def layer_texts(layer):
+    """Texts a style key is looked up in: layer id, layer name, source file name and source sublayer name."""
+    texts = [layer.id(), layer.name()]
+    parts = layer.source().split("|")
+    texts.append(os.path.splitext(os.path.basename(parts[0]))[0])
+    texts += [p.split("=", 1)[1] for p in parts[1:] if p.startswith("layername=")]
+    return [t for t in texts if t]
+
+
+def match_style(texts, styles):
+    """Style whose key is contained in one of `texts` (case-insensitive); the longest key wins."""
+    texts = [t.casefold() for t in texts]
+    best, best_len = None, 0
+    for path in styles:
+        key = style_key(path).casefold()
+        if len(key) > best_len and any(key in t for t in texts):
+            best, best_len = path, len(key)
+    return best
+
+
+def style_geometry_type(path):
+    """QgsWkbTypes geometry type stored in the style (0 point, 1 line, 2 polygon), or None if absent or unreadable."""
+    try:
+        value = ET.parse(path).getroot().findtext("layerGeometryType")
+        return int(value) if value is not None else None
+    except (ET.ParseError, OSError, ValueError):
+        return None
+
+
+def _enum_int(value):
+    return value.value if hasattr(value, "value") else int(value)
+
+
+class ApplyResult:
+    def __init__(self):
+        self.applied, self.wrong_geometry, self.failed, self.without_fclass = [], [], [], []
+
+
+def apply_styles(pairs, result=None):
+    """Loads each (layer, style path); layers of another geometry type than the style are skipped."""
+    result = result or ApplyResult()
+    for layer, path in pairs:
+        geometry = style_geometry_type(path)
+        if geometry is not None and _enum_int(layer.geometryType()) != geometry:
+            result.wrong_geometry.append(layer.name())
+            continue
+        message, ok = layer.loadNamedStyle(path)
+        if not ok:
+            result.failed.append("{}: {}".format(layer.name(), message))
+            continue
+        layer.triggerRepaint()
+        result.applied.append(layer.name())
+        if layer.fields().indexOf("fclass") < 0:
+            result.without_fclass.append(layer.name())
+    return result
