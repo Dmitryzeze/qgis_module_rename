@@ -1,0 +1,14 @@
+[general]
+name=Layer Name Exporter
+qgisMinimumVersion=3.22
+qgisMaximumVersion=4.99
+description=Выгрузка имён слоёв карты в JSON-таблицу «часть layer_id → имя слоя» для Layer Renamer
+version=0.1.0
+author=Dmitryzeze
+email=jacquelinevolpone603435@hotmail.com
+about=Берёт слои отмеченных групп и сохраняет их имена в JSON вида {"gis_osm_roads_free": "Автодороги"}. Часть layer_id — ID слоя без уникального окончания, её можно поправить. Файл загружается в Layer Renamer кнопкой загрузки таблицы.
+tracker=https://github.com/Dmitryzeze/qgis_module_rename/issues
+repository=https://github.com/Dmitryzeze/qgis_module_rename
+tags=layer,rename,name,export,json,osm
+icon=icon.svg
+experimental=False
