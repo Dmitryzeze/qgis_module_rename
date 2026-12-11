@@ -61,6 +61,7 @@ def test_style_key():
     assert style_key(ROADS_STYLE) == "gis_osm_roads_free"
     assert style_key(r"C:\styles\Здания (gis_osm_buildings_a_free_1).qml") == "gis_osm_buildings_a_free"
     assert style_key("Реки.qml") == "Реки"
+    assert style_key("Roads_2024.qml") == "Roads_2024"
     assert style_key("roads (x) (gis_osm_roads_free).QML") == "gis_osm_roads_free"
 
 

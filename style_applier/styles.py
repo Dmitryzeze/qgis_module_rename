@@ -9,10 +9,12 @@ _NUMBER_SUFFIX = re.compile(r"_\d+$")
 
 
 def style_key(path):
-    """'Автодороги (gis_osm_roads_free_1).qml' -> 'gis_osm_roads_free'; without brackets the whole file name is the key."""
+    """'Автодороги (gis_osm_roads_free_1).qml' -> 'gis_osm_roads_free'; without brackets the whole file name, as is."""
     name = os.path.splitext(os.path.basename(path))[0].strip()
     match = _KEY_IN_BRACKETS.search(name)
-    key = (match.group(1) if match else name).strip()
+    if not match:
+        return name
+    key = match.group(1).strip()
     return _NUMBER_SUFFIX.sub("", key) or key
 
 
