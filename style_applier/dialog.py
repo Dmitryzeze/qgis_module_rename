@@ -1,0 +1,219 @@
+import os
+
+from qgis.core import Qgis, QgsLayerTree, QgsProject, QgsVectorLayer
+from qgis.PyQt.QtCore import QSettings, Qt
+from qgis.PyQt.QtWidgets import (
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QFileDialog,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QTreeWidget,
+    QTreeWidgetItem,
+    QVBoxLayout,
+)
+
+from .styles import apply_styles, find_styles, layer_texts, match_style, style_key
+
+SETTINGS_FOLDER = "style_applier/folder"
+LAYER_COLUMN, STYLE_COLUMN = range(2)
+
+
+class StyleApplierDialog(QDialog):
+    def __init__(self, iface, parent=None):
+        super().__init__(parent)
+        self.iface = iface
+        self.setWindowTitle("Применение стилей из папки")
+        self.resize(760, 560)
+        self._styles = []
+        self._layer_items = []
+
+        self.folder_edit = QLineEdit(QSettings().value(SETTINGS_FOLDER, "", type=str))
+        self.folder_edit.setPlaceholderText("Папка с файлами стилей .qml")
+        self.folder_edit.editingFinished.connect(self._folder_changed)
+        browse_btn = QPushButton("Обзор…")
+        browse_btn.clicked.connect(self._browse)
+        folder_row = QHBoxLayout()
+        folder_row.addWidget(QLabel("Папка стилей:"))
+        folder_row.addWidget(self.folder_edit, 1)
+        folder_row.addWidget(browse_btn)
+
+        self.info_label = QLabel()
+        self.info_label.setWordWrap(True)
+
+        self.tree = QTreeWidget()
+        self.tree.setHeaderLabels(["Слой", "Стиль"])
+        self.tree.header().setSectionResizeMode(LAYER_COLUMN, QHeaderView.ResizeMode.Stretch)
+        self.tree.header().setSectionResizeMode(STYLE_COLUMN, QHeaderView.ResizeMode.Stretch)
+
+        matched_btn = QPushButton("Отметить подходящие")
+        matched_btn.setToolTip("Отметить слои, для которых в папке нашёлся стиль")
+        matched_btn.clicked.connect(self._check_matched)
+        none_btn = QPushButton("Снять все")
+        none_btn.clicked.connect(lambda: self._set_all_checked(False))
+        select_row = QHBoxLayout()
+        select_row.addWidget(matched_btn)
+        select_row.addWidget(none_btn)
+        select_row.addStretch(1)
+
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        apply_btn = buttons.addButton("Применить", QDialogButtonBox.ButtonRole.ApplyRole)
+        apply_btn.clicked.connect(self._run)
+        buttons.rejected.connect(self.reject)
+
+        layout = QVBoxLayout(self)
+        layout.addLayout(folder_row)
+        layout.addWidget(self.info_label)
+        layout.addWidget(self.tree, 1)
+        layout.addLayout(select_row)
+        layout.addWidget(buttons)
+
+        project = QgsProject.instance()
+        project.readProject.connect(self.refresh)
+        project.cleared.connect(self.refresh)
+        self.refresh()
+
+    def disconnect_project(self):
+        project = QgsProject.instance()
+        for signal in (project.readProject, project.cleared):
+            try:
+                signal.disconnect(self.refresh)
+            except TypeError:
+                pass
+
+    # Folder
+
+    def _browse(self):
+        folder = QFileDialog.getExistingDirectory(self, "Папка со стилями", self.folder_edit.text())
+        if folder:
+            self.set_folder(folder)
+
+    def set_folder(self, folder):
+        self.folder_edit.setText(folder)
+        self._folder_changed()
+
+    def _folder_changed(self):
+        QSettings().setValue(SETTINGS_FOLDER, self.folder_edit.text())
+        self.refresh()
+
+    # Layers
+
+    def refresh(self, *args):
+        """Rescans the folder and rebuilds the layer list; checked layers stay checked."""
+        checked = set(self._checked_layer_ids())
+        manual = self._manual_choices()
+        folder = self.folder_edit.text().strip()
+        self._styles = find_styles(folder)
+        if not folder:
+            self.info_label.setText("Укажите папку с файлами стилей.")
+        elif not os.path.isdir(folder):
+            self.info_label.setText("Папка не найдена.")
+        else:
+            self.info_label.setText(
+                "Найдено стилей: {}. Стиль подбирается по тексту в скобках в имени файла, "
+                "например «Автодороги (gis_osm_roads_free_1).qml» подходит слоям с gis_osm_roads_free "
+                "в ID, имени или файле источника.".format(len(self._styles))
+            )
+        self.tree.clear()
+        self._layer_items = []
+        self._add_children(self.tree.invisibleRootItem(), QgsProject.instance().layerTreeRoot(), checked, manual)
+        self.tree.expandAll()
+
+    def _manual_choices(self):
+        """Layer id -> style chosen in the list where it differs from the automatic match (None: do not apply)."""
+        project, manual = QgsProject.instance(), {}
+        for _, layer_id, combo in self._layer_items:
+            layer = project.mapLayer(layer_id)
+            if layer is not None and combo.currentData() != match_style(layer_texts(layer), self._styles):
+                manual[layer_id] = combo.currentData()
+        return manual
+
+    def _add_children(self, parent_item, node, checked, manual):
+        for child in node.children():
+            if QgsLayerTree.isGroup(child):
+                item = QTreeWidgetItem(parent_item, [child.name()])
+                item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsAutoTristate)
+                item.setCheckState(LAYER_COLUMN, Qt.CheckState.Unchecked)
+                self._add_children(item, child, checked, manual)
+            elif QgsLayerTree.isLayer(child):
+                layer = child.layer()
+                if layer is not None and isinstance(layer, QgsVectorLayer) and layer.isSpatial():
+                    self._add_layer_item(parent_item, layer, layer.id() in checked, manual)
+
+    def _add_layer_item(self, parent_item, layer, checked, manual):
+        item = QTreeWidgetItem(parent_item, [layer.name()])
+        item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+        item.setCheckState(LAYER_COLUMN, Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
+        combo = QComboBox()
+        combo.addItem("— не применять —", None)
+        for path in self._styles:
+            combo.addItem("{} [{}]".format(os.path.basename(path), style_key(path)), path)
+        matched = match_style(layer_texts(layer), self._styles)
+        if layer.id() in manual and (manual[layer.id()] is None or manual[layer.id()] in self._styles):
+            matched = manual[layer.id()]
+        if matched is not None:
+            combo.setCurrentIndex(self._styles.index(matched) + 1)
+        self.tree.setItemWidget(item, STYLE_COLUMN, combo)
+        self._layer_items.append((item, layer.id(), combo))
+
+    def _checked_layer_ids(self):
+        return [lid for item, lid, _ in self._layer_items if item.checkState(LAYER_COLUMN) == Qt.CheckState.Checked]
+
+    def _check_matched(self):
+        for item, _, combo in self._layer_items:
+            if combo.currentData() is not None:
+                item.setCheckState(LAYER_COLUMN, Qt.CheckState.Checked)
+
+    def _set_all_checked(self, checked):
+        state = Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked
+        for item, _, _ in self._layer_items:
+            item.setCheckState(LAYER_COLUMN, state)
+
+    def set_layer_checked(self, layer_id, checked=True):
+        for item, lid, _ in self._layer_items:
+            if lid == layer_id:
+                item.setCheckState(LAYER_COLUMN, Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
+
+    def chosen_style(self, layer_id):
+        for _, lid, combo in self._layer_items:
+            if lid == layer_id:
+                return combo.currentData()
+        return None
+
+    # Apply
+
+    def _run(self):
+        project = QgsProject.instance()
+        pairs, no_style = [], []
+        for item, layer_id, combo in self._layer_items:
+            if item.checkState(LAYER_COLUMN) != Qt.CheckState.Checked:
+                continue
+            layer = project.mapLayer(layer_id)
+            if layer is None:
+                continue
+            if combo.currentData() is None:
+                no_style.append(layer.name())
+            else:
+                pairs.append((layer, combo.currentData()))
+        if not pairs:
+            QMessageBox.warning(self, self.windowTitle(), "Отметьте слои, для которых выбран стиль.")
+            return
+        result = apply_styles(pairs)
+        if result.applied:
+            project.setDirty(True)
+        lines = ["Стиль применён к слоям: {}".format(len(result.applied))]
+        if result.wrong_geometry:
+            lines.append("Пропущены (другой тип геометрии, чем у стиля): " + ", ".join(result.wrong_geometry))
+        if no_style:
+            lines.append("Без выбранного стиля: " + ", ".join(no_style))
+        if result.without_fclass:
+            lines.append("Нет поля fclass, правила по fclass не сработают: " + ", ".join(result.without_fclass))
+        if result.failed:
+            lines.append("Ошибки: " + "; ".join(result.failed))
+        level = Qgis.MessageLevel.Success if len(lines) == 1 else Qgis.MessageLevel.Warning
+        self.iface.messageBar().pushMessage("Style Applier", "\n".join(lines), level=level, duration=15)

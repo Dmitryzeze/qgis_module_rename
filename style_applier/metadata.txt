@@ -1,0 +1,14 @@
+[general]
+name=Style Applier
+qgisMinimumVersion=3.22
+qgisMaximumVersion=4.99
+description=Применение стилей (.qml) из папки к выбранным слоям по имени файла
+version=0.1.0
+author=Dmitryzeze
+email=jacquelinevolpone603435@hotmail.com
+about=Берёт файлы стилей .qml из указанной папки и применяет их к отмеченным слоям. Стиль подбирается по тексту в скобках в имени файла: «Автодороги (gis_osm_roads_free_1).qml» подходит слоям, у которых ID, имя или файл источника содержит gis_osm_roads_free. Правила внутри стиля (например, по fclass) раскрашивают объекты слоя так же, как в исходном проекте.
+tracker=https://github.com/Dmitryzeze/qgis_module_rename/issues
+repository=https://github.com/Dmitryzeze/qgis_module_rename
+tags=style,qml,symbology,fclass,osm
+icon=icon.svg
+experimental=False
