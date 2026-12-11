@@ -201,3 +201,13 @@ def test_unreadable_folder_gives_no_styles(folder, monkeypatch):
     dlg = StyleApplierDialog(get_iface())
     dlg.set_folder(str(folder))
     assert dlg._styles == []
+
+
+def test_truncated_style_not_partially_applied(folder):
+    roads = add_layer("gis_osm_roads_free_1")
+    full = open(os.path.join(str(folder), ROADS_STYLE), encoding="utf-8").read()
+    truncated = folder / "Обрезанный (gis_osm_roads_free_1).qml"
+    truncated.write_text(full[: full.index("</renderer-v2>")], encoding="utf-8")
+    result = apply_styles([(roads, str(truncated))])
+    assert result.applied == [] and len(result.failed) == 1
+    assert roads.renderer().type() != "RuleRenderer"

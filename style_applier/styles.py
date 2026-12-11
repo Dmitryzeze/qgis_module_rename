@@ -71,7 +71,8 @@ def _import_style_file(layer, path):
     except OSError as e:
         return False, str(e)
     doc = QDomDocument()
-    if not doc.setContent(content):
+    parsed = doc.setContent(content)  # (ok, message, line, column) tuple in PyQt
+    if not (parsed[0] if isinstance(parsed, tuple) else parsed):
         return False, "файл стиля повреждён"
     return layer.importNamedStyle(doc)
 
