@@ -1,0 +1,14 @@
+[general]
+name=Style Exporter
+qgisMinimumVersion=3.22
+qgisMaximumVersion=4.99
+description=Выгрузка стилей слоёв карты в папку файлами .qml для Style Applier
+version=0.1.0
+author=Dmitryzeze
+email=jacquelinevolpone603435@hotmail.com
+about=Сохраняет стили отмеченных слоёв в папку файлами «Имя слоя (ключ).qml». Ключ — имя файла источника (например, gis_osm_roads_free_1), его можно поправить. Папку потом можно указать в Style Applier: он подберёт стиль слоям, у которых ключ есть в ID, имени или файле источника.
+tracker=https://github.com/Dmitryzeze/qgis_module_rename/issues
+repository=https://github.com/Dmitryzeze/qgis_module_rename
+tags=style,qml,symbology,export,osm
+icon=icon.svg
+experimental=False
