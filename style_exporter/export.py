@@ -1,5 +1,9 @@
 import os
 import re
+import shutil
+import tempfile
+
+from qgis.core import QgsProviderRegistry
 
 _UUID_SUFFIX = re.compile(r"_[0-9a-f]{8}_[0-9a-f]{4}_[0-9a-f]{4}_[0-9a-f]{4}_[0-9a-f]{12}$", re.IGNORECASE)
 _BAD_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
@@ -9,17 +13,14 @@ _NUMBER_SUFFIX = re.compile(r"_\d+$")
 
 def layer_key(layer):
     """Sublayer name (layername=), else source file name, else layer id without the uuid QGIS appends to it."""
-    parts = layer.source().split("|")
-    for part in parts[1:]:
-        if part.startswith("layername="):
-            name = part.split("=", 1)[1].strip()
-            if name:
-                return name
-    if os.path.isfile(parts[0]):
-        return os.path.splitext(os.path.basename(parts[0]))[0]
+    parts = QgsProviderRegistry.instance().decodeUri(layer.providerType(), layer.source())
+    name = str(parts.get("layerName") or "").strip()
+    if name:
+        return name
+    for path in (str(parts.get("path") or ""), layer.source().split("|")[0]):
+        if path and os.path.isfile(path):
+            return os.path.splitext(os.path.basename(path))[0]
     return _UUID_SUFFIX.sub("", layer.id())
-
-
 def _clean(text):
     return _BAD_CHARS.sub("_", text).strip().rstrip(".").strip()
 
@@ -56,9 +57,26 @@ def export_styles(pairs, folder, result=None):
     result = result or ExportResult()
     for layer, file_name in pairs:
         path = os.path.join(folder, file_name)
-        message, ok = layer.saveNamedStyle(path)
+        message, ok = _save_style(layer, path)
         if ok:
             result.saved.append(path)
         else:
             result.failed.append("{}: {}".format(layer.name(), message))
     return result
+def _save_style(layer, path):
+    """saveNamedStyle cuts some providers' paths at '|' or '?'; saving into a fresh temporary folder and moving
+    the file keeps it exactly at `path`."""
+    tmp_dir = tempfile.mkdtemp()
+    try:
+        tmp_path = os.path.join(tmp_dir, "style.qml")
+        message, ok = layer.saveNamedStyle(tmp_path)
+        if not ok:
+            return message, False
+        if not os.path.isfile(tmp_path):
+            return "QGIS не создал файл стиля", False
+        shutil.move(tmp_path, path)
+        return message, True
+    except OSError as e:
+        return str(e), False
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)

@@ -31,8 +31,10 @@ def add_layer(name, geometry="LineString"):
 
 
 class FakeLayer:
-    def __init__(self, source, layer_id="x"):
-        self._source, self._id = source, layer_id
+    def __init__(self, source, layer_id="x", provider="ogr"):
+        self._source, self._id, self._provider = source, layer_id, provider
+    def providerType(self):
+        return self._provider
 
     def source(self):
         return self._source
@@ -65,7 +67,7 @@ def test_layer_key(tmp_path):
     shp.write_text("")
     assert layer_key(FakeLayer(str(shp) + "|layerid=0")) == "gis_osm_water_a_free_1"
     assert layer_key(add_layer("gis_osm_roads_free_1")) == "gis_osm_roads_free_1"
-    assert layer_key(FakeLayer("memory?", "gis_osm_roads_free_3d648gd")) == "gis_osm_roads_free_3d648gd"
+    assert layer_key(FakeLayer("memory?", "gis_osm_roads_free_3d648gd", "memory")) == "gis_osm_roads_free_3d648gd"
 
 
 def test_exported_style_loads_back(tmp_path):
@@ -186,4 +188,32 @@ def test_layer_added_while_open_is_listed_and_checked(tmp_path):
     assert os.listdir(str(tmp_path)) == [style_file_name("Второй", layer_key(second))]
     QgsProject.instance().removeMapLayer(second_id)
     assert dialog.key(second_id) is None
+    dialog.disconnect_project()
+
+
+def csv_layer(path, name):
+    path.write_text("id,x,y\n1,0,0\n", encoding="utf-8")
+    return QgsVectorLayer(path.as_uri() + "?delimiter=,&xField=x&yField=y", name, "delimitedtext")
+
+
+def test_csv_layer_key_is_file_name(tmp_path):
+    layer = csv_layer(tmp_path / "gis_osm_places_free_1.csv", "Населённые пункты")
+    assert layer.isValid()
+    assert layer_key(layer) == "gis_osm_places_free_1"
+    out = tmp_path / "styles"
+    out.mkdir()
+    result = export_styles([(layer, style_file_name(layer.name(), layer_key(layer)))], str(out))
+    assert not result.failed
+    assert os.listdir(str(out)) == ["Населённые пункты (gis_osm_places_free_1).qml"]
+
+
+def test_default_key_follows_source_change(tmp_path):
+    layer = csv_layer(tmp_path / "old_roads.csv", "Дороги")
+    new_source = csv_layer(tmp_path / "new_roads.csv", "x").source()
+    QgsProject.instance().addMapLayer(layer)
+    dialog = StyleExporterDialog(get_iface())
+    assert dialog.key(layer.id()) == "old_roads"
+    layer.setDataSource(new_source, "Дороги", "delimitedtext")
+    dialog.refresh()
+    assert dialog.key(layer.id()) == "new_roads"
     dialog.disconnect_project()
