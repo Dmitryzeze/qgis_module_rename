@@ -9,7 +9,7 @@ pytest.importorskip("qgis.core")
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from qgis.core import QgsProject, QgsVectorLayer  # noqa: E402
-from qgis.PyQt.QtCore import QSettings  # noqa: E402
+from qgis.PyQt.QtCore import QSettings, Qt  # noqa: E402
 from qgis.PyQt.QtWidgets import QMessageBox  # noqa: E402
 from qgis.testing import start_app  # noqa: E402
 from qgis.testing.mocked import get_iface  # noqa: E402
@@ -126,3 +126,18 @@ def test_plugin_loads():
     assert plugin.dialog is not None
     plugin.unload()
     assert plugin.dialog is None
+
+
+def test_layer_in_two_groups_exported_from_either(tmp_path):
+    root = QgsProject.instance().layerTreeRoot()
+    first, second = root.addGroup("Первая"), root.addGroup("Вторая")
+    layer = add_layer("Автодороги", first)
+    second.addLayer(layer)
+    dialog = LayerNameExporterDialog(get_iface())
+    items = [item for item, lid, _ in dialog._layer_items if lid == layer.id()]
+    assert len(items) == 2
+    items[0].setCheckState(0, Qt.CheckState.Unchecked)
+    path = str(tmp_path / "names.json")
+    dialog.set_file(path)
+    dialog._run()
+    assert read(path) == {id_pattern(layer.id()): "Автодороги"}

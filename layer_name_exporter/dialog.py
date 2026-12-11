@@ -123,8 +123,6 @@ class LayerNameExporterDialog(QDialog):
                 self._add_children(item, child, checked, keys, check_all, known)
             elif QgsLayerTree.isLayer(child) and child.layer() is not None:
                 layer_id = child.layerId()
-                if any(layer_id == lid for _, lid, _ in self._layer_items):
-                    continue
                 new = check_all or layer_id not in known
                 self._add_layer_item(parent_item, child.layer(), new or layer_id in checked, keys)
 
