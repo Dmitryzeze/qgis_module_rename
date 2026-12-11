@@ -17,7 +17,7 @@ start_app()
 
 import style_exporter  # noqa: E402
 from style_exporter.dialog import APPLIER_FOLDER, SETTINGS_FOLDER, StyleExporterDialog  # noqa: E402
-from style_exporter.export import export_styles, layer_key, style_file_name  # noqa: E402
+from style_exporter.export import applier_key, export_styles, layer_key, style_file_name  # noqa: E402
 
 
 def add_layer(name, geometry="LineString"):
@@ -42,7 +42,11 @@ class FakeLayer:
 
 
 @pytest.fixture(autouse=True)
-def clean_project():
+def clean_project(monkeypatch):
+    def no_modal_warning(parent, title, text):
+        raise AssertionError("warning shown: " + text)
+
+    monkeypatch.setattr(QMessageBox, "warning", no_modal_warning)
     QgsProject.instance().clear()
     QSettings().remove(SETTINGS_FOLDER)
     QSettings().remove(APPLIER_FOLDER)
@@ -50,7 +54,7 @@ def clean_project():
 
 def test_style_file_name():
     assert style_file_name("Автодороги", "gis_osm_roads_free_1") == "Автодороги (gis_osm_roads_free_1).qml"
-    assert style_file_name('Дороги: A/B', "k(1)") == "Дороги_ A_B (k_1_).qml"
+    assert style_file_name('Дороги: A/B', "k(1)") == "Дороги_ A_B (k).qml"
     assert style_file_name("Реки", " ") == "Реки.qml"
     assert style_file_name("", "roads") == "(roads).qml"
 
@@ -142,3 +146,44 @@ def test_plugin_loads():
     assert plugin.dialog.isVisible()
     plugin.unload()
     assert plugin.dialog is None
+
+
+def test_backslash_in_layer_name_stays_in_folder(tmp_path):
+    layer = add_layer(r"..\..\escaped")
+    name = style_file_name(layer.name(), "roads")
+    result = export_styles([(layer, name)], str(tmp_path))
+    assert not result.failed
+    assert os.path.dirname(result.saved[0]) == str(tmp_path)
+    assert "\\" not in name
+
+
+def test_key_with_brackets_keeps_a_matching_part():
+    assert style_file_name("Дороги", "roads_free(old)") == "Дороги (roads_free).qml"
+    assert style_file_name("Дороги", "osm:gis_osm_roads_free_1") == "Дороги (gis_osm_roads_free_1).qml"
+    assert applier_key("gis_osm_roads_free_1") == "gis_osm_roads_free"
+
+
+def test_warns_when_style_applier_keys_coincide(tmp_path):
+    first, second = add_layer("Дороги 1"), add_layer("Дороги 2")
+    iface = get_iface()
+    dialog = StyleExporterDialog(iface)
+    dialog.set_folder(str(tmp_path))
+    dialog.set_key(first.id(), "roads_1")
+    dialog.set_key(second.id(), "roads_2")
+    dialog._run()
+    text = iface.messageBar().pushMessage.call_args[0][1]
+    assert "Одинаковый ключ" in text and "Дороги 1" in text and "Дороги 2" in text
+
+
+def test_layer_added_while_open_is_listed_and_checked(tmp_path):
+    first = add_layer("Первый")
+    dialog = StyleExporterDialog(get_iface())
+    dialog.set_layer_checked(first.id(), False)
+    second = add_layer("Второй")
+    second_id = second.id()
+    dialog.set_folder(str(tmp_path))
+    dialog._run()
+    assert os.listdir(str(tmp_path)) == [style_file_name("Второй", layer_key(second))]
+    QgsProject.instance().removeMapLayer(second_id)
+    assert dialog.key(second_id) is None
+    dialog.disconnect_project()

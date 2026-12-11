@@ -17,7 +17,7 @@ from qgis.PyQt.QtWidgets import (
     QVBoxLayout,
 )
 
-from .export import export_styles, layer_key, style_file_name
+from .export import applier_key, export_styles, layer_key, style_file_name
 
 SETTINGS_FOLDER = "style_exporter/folder"
 APPLIER_FOLDER = "style_applier/folder"
@@ -80,11 +80,14 @@ class StyleExporterDialog(QDialog):
         project = QgsProject.instance()
         project.readProject.connect(self.refresh)
         project.cleared.connect(self.refresh)
+        project.layerTreeRoot().addedChildren.connect(self.refresh)
+        project.layerTreeRoot().removedChildren.connect(self.refresh)
         self.refresh()
 
     def disconnect_project(self):
         project = QgsProject.instance()
-        for signal in (project.readProject, project.cleared):
+        root = project.layerTreeRoot()
+        for signal in (project.readProject, project.cleared, root.addedChildren, root.removedChildren):
             try:
                 signal.disconnect(self.refresh)
             except TypeError:
@@ -107,13 +110,14 @@ class StyleExporterDialog(QDialog):
     # Layers
 
     def refresh(self, *args):
-        """Rebuilds the layer list; checks and edited keys stay. With no list yet, every layer is checked."""
+        """Rebuilds the layer list; checks and edited keys stay. Layers not listed before (all on first build) are checked."""
         check_all = not self._layer_items
         checked = set(self._checked_layer_ids())
+        known = {layer_id for _, layer_id, _ in self._layer_items}
         keys = self._edited_keys()
         self.tree.clear()
         self._layer_items = []
-        self._add_children(self.tree.invisibleRootItem(), QgsProject.instance().layerTreeRoot(), checked, keys, check_all)
+        self._add_children(self.tree.invisibleRootItem(), QgsProject.instance().layerTreeRoot(), checked, keys, check_all, known)
         self.tree.expandAll()
 
     def _edited_keys(self):
@@ -124,17 +128,18 @@ class StyleExporterDialog(QDialog):
                 keys[layer_id] = edit.text()
         return keys
 
-    def _add_children(self, parent_item, node, checked, keys, check_all):
+    def _add_children(self, parent_item, node, checked, keys, check_all, known):
         for child in node.children():
             if QgsLayerTree.isGroup(child):
                 item = QTreeWidgetItem(parent_item, [child.name()])
                 item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsAutoTristate)
                 item.setCheckState(LAYER_COLUMN, Qt.CheckState.Unchecked)
-                self._add_children(item, child, checked, keys, check_all)
+                self._add_children(item, child, checked, keys, check_all, known)
             elif QgsLayerTree.isLayer(child):
                 layer = child.layer()
                 if layer is not None and isinstance(layer, QgsVectorLayer) and layer.isSpatial():
-                    self._add_layer_item(parent_item, layer, check_all or layer.id() in checked, keys)
+                    new = check_all or layer.id() not in known
+                    self._add_layer_item(parent_item, layer, new or layer.id() in checked, keys)
 
     def _add_layer_item(self, parent_item, layer, checked, keys):
         item = QTreeWidgetItem(parent_item, [layer.name()])
@@ -192,8 +197,8 @@ class StyleExporterDialog(QDialog):
                 continue
             taken.add(file_name.casefold())
             pairs.append((layer, file_name))
-            if edit.text().strip():
-                by_key.setdefault(edit.text().strip().casefold(), []).append(layer.name())
+            if applier_key(edit.text()):
+                by_key.setdefault(applier_key(edit.text()).casefold(), []).append(layer.name())
         if not pairs:
             QMessageBox.warning(self, self.windowTitle(), "Отметьте слои, стили которых нужно выгрузить.")
             return
