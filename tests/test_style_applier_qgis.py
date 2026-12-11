@@ -217,7 +217,6 @@ def test_symbology_only_style_keeps_other_settings(folder):
     from qgis.core import QgsMapLayer, QgsPalLayerSettings, QgsVectorLayerSimpleLabeling
 
     styled = add_layer("style source")
-    styled.setRenderer(QgsVectorLayer(os.path.join(str(folder), ROADS_STYLE)).renderer() or styled.renderer())
     apply_styles([(styled, os.path.join(str(folder), ROADS_STYLE))])
     path = str(folder / "Только символы (gis_osm_roads_free_1).qml")
     assert styled.saveNamedStyle(path, QgsMapLayer.StyleCategory.Symbology)[1]
