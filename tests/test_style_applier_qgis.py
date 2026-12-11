@@ -190,3 +190,14 @@ def test_broken_style_reported(folder):
     broken.write_text("<qgis")
     result = apply_styles([(roads, str(broken))])
     assert result.applied == [] and len(result.failed) == 1
+
+
+def test_unreadable_folder_gives_no_styles(folder, monkeypatch):
+    def deny(path):
+        raise PermissionError(path)
+
+    monkeypatch.setattr(os, "listdir", deny)
+    assert find_styles(str(folder)) == []
+    dlg = StyleApplierDialog(get_iface())
+    dlg.set_folder(str(folder))
+    assert dlg._styles == []

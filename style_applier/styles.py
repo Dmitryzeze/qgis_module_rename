@@ -22,7 +22,11 @@ def find_styles(folder):
     """Paths of the .qml files in `folder`, sorted by file name."""
     if not folder or not os.path.isdir(folder):
         return []
-    names = sorted((n for n in os.listdir(folder) if n.lower().endswith(".qml")), key=str.casefold)
+    try:
+        entries = os.listdir(folder)
+    except OSError:
+        return []
+    names = sorted((n for n in entries if n.lower().endswith(".qml")), key=str.casefold)
     return [os.path.join(folder, n) for n in names if os.path.isfile(os.path.join(folder, n))]
 
 
