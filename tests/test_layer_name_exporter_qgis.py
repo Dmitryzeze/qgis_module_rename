@@ -165,3 +165,11 @@ def test_refresh_keeps_rows_of_shared_layer_apart(tmp_path):
 def test_layer_name_spaces_kept():
     mapping, _ = build_mapping([(" roads ", " Автодороги ")])
     assert mapping == {"roads": " Автодороги "}
+
+
+def test_cleared_key_stays_cleared_on_refresh():
+    layer = add_layer("Автодороги")
+    dialog = LayerNameExporterDialog(get_iface())
+    dialog.set_key(layer.id(), "")
+    add_layer("Другой")
+    assert dialog.key(layer.id()) == ""

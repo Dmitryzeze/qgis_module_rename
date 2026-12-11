@@ -110,7 +110,7 @@ class LayerNameExporterDialog(QDialog):
             key = edit.text() if edit.text() != id_pattern(layer_id) else None
             state["rows"][(item.data(LAYER_COLUMN, Qt.ItemDataRole.UserRole), layer_id)] = (checked, key)
             was_checked, was_key = state["layers"].get(layer_id, (False, None))
-            state["layers"][layer_id] = (was_checked or checked, was_key or key)
+            state["layers"][layer_id] = (was_checked or checked, key if was_key is None else was_key)
         self.tree.clear()
         self._layer_items = []
         self._add_children(self.tree.invisibleRootItem(), QgsProject.instance().layerTreeRoot(), state, "")
@@ -135,7 +135,7 @@ class LayerNameExporterDialog(QDialog):
         item.setCheckState(LAYER_COLUMN, Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
         item.setToolTip(LAYER_COLUMN, layer.id())
         item.setData(LAYER_COLUMN, Qt.ItemDataRole.UserRole, path)
-        edit = QLineEdit(key or id_pattern(layer.id()))
+        edit = QLineEdit(id_pattern(layer.id()) if key is None else key)
         self.tree.setItemWidget(item, KEY_COLUMN, edit)
         self._layer_items.append((item, layer.id(), edit))
 
