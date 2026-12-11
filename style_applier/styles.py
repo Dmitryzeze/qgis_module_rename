@@ -62,6 +62,17 @@ def style_geometry_type(path):
         return None
 
 
+def is_raster_style(path):
+    """True for a style saved from a raster layer (layerType="Raster", or a <pipe> without <renderer-v2> in old files)."""
+    try:
+        root = ET.parse(path).getroot()
+    except (ET.ParseError, OSError):
+        return False
+    if root.get("layerType"):
+        return root.get("layerType") != "Vector"
+    return root.find("pipe") is not None and root.find("renderer-v2") is None
+
+
 def _enum_int(value):
     return value.value if hasattr(value, "value") else int(value)
 
@@ -94,11 +105,11 @@ class ApplyResult:
 
 
 def apply_styles(pairs, result=None):
-    """Loads each (layer, style path); layers of another geometry type than the style are skipped."""
+    """Loads each (layer, style path); raster styles and styles of another geometry type are skipped."""
     result = result or ApplyResult()
     for layer, path in pairs:
         geometry = style_geometry_type(path)
-        if geometry is not None and _enum_int(layer.geometryType()) != geometry:
+        if is_raster_style(path) or (geometry is not None and _enum_int(layer.geometryType()) != geometry):
             result.wrong_geometry.append(layer.name())
             continue
         ok, message = _import_style_file(layer, path)

@@ -229,3 +229,15 @@ def test_symbology_only_style_keeps_other_settings(folder):
     assert apply_styles([(roads, path)]).applied == ["gis_osm_roads_free_1"]
     assert roads.renderer().type() == "RuleRenderer"
     assert roads.labelsEnabled() and roads.labeling() is not None
+
+
+@pytest.mark.parametrize("content", [
+    '<qgis layerType="Raster" styleCategories="AllStyleCategories"><pipe/></qgis>',
+    '<qgis styleCategories="AllStyleCategories"><pipe/></qgis>',
+])
+def test_raster_style_skipped(folder, content):
+    roads = add_layer("gis_osm_roads_free_1")
+    raster = folder / "Рельеф (gis_osm_roads_free_1).qml"
+    raster.write_text(content, encoding="utf-8")
+    result = apply_styles([(roads, str(raster))])
+    assert result.wrong_geometry == ["gis_osm_roads_free_1"] and result.applied == []
