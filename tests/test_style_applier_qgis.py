@@ -163,3 +163,29 @@ def test_plugin_loads():
     assert plugin.dialog.isVisible()
     plugin.unload()
     assert plugin.dialog is None
+
+
+def test_file_style_wins_over_style_stored_in_geopackage(folder, tmp_path):
+    from qgis.core import QgsCoordinateTransformContext, QgsVectorFileWriter
+
+    source = QgsVectorLayer("LineString?crs=EPSG:4326&field=fclass:string", "roads", "memory")
+    options = QgsVectorFileWriter.SaveVectorOptions()
+    options.layerName = "gis_osm_roads_free_1"
+    gpkg = str(tmp_path / "osm.gpkg")
+    QgsVectorFileWriter.writeAsVectorFormatV3(source, gpkg, QgsCoordinateTransformContext(), options)
+    layer = QgsVectorLayer(gpkg + "|layername=gis_osm_roads_free_1", "Дороги", "ogr")
+    assert layer.isValid()
+    layer.saveStyleToDatabase("default", "", True, "")
+    layer = QgsVectorLayer(gpkg + "|layername=gis_osm_roads_free_1", "Дороги", "ogr")
+    assert layer.renderer().type() != "RuleRenderer"
+    result = apply_styles([(layer, os.path.join(str(folder), ROADS_STYLE))])
+    assert result.applied == ["Дороги"]
+    assert layer.renderer().type() == "RuleRenderer"
+
+
+def test_broken_style_reported(folder):
+    roads = add_layer("gis_osm_roads_free_1")
+    broken = folder / "Сломанный (gis_osm_roads_free_1).qml"
+    broken.write_text("<qgis")
+    result = apply_styles([(roads, str(broken))])
+    assert result.applied == [] and len(result.failed) == 1

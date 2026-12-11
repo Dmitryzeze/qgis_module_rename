@@ -2,6 +2,8 @@ import os
 import re
 import xml.etree.ElementTree as ET
 
+from qgis.PyQt.QtXml import QDomDocument
+
 _KEY_IN_BRACKETS = re.compile(r"\(([^()]*)\)\s*$")
 _NUMBER_SUFFIX = re.compile(r"_\d+$")
 
@@ -55,6 +57,19 @@ def _enum_int(value):
     return value.value if hasattr(value, "value") else int(value)
 
 
+def _import_style_file(layer, path):
+    """Imports the file itself; loadNamedStyle would prefer a default style stored in the data source (e.g. GeoPackage)."""
+    try:
+        with open(path, "rb") as f:
+            content = f.read()
+    except OSError as e:
+        return False, str(e)
+    doc = QDomDocument()
+    if not doc.setContent(content):
+        return False, "файл стиля повреждён"
+    return layer.importNamedStyle(doc)
+
+
 class ApplyResult:
     def __init__(self):
         self.applied, self.wrong_geometry, self.failed, self.without_fclass = [], [], [], []
@@ -68,7 +83,7 @@ def apply_styles(pairs, result=None):
         if geometry is not None and _enum_int(layer.geometryType()) != geometry:
             result.wrong_geometry.append(layer.name())
             continue
-        message, ok = layer.loadNamedStyle(path)
+        ok, message = _import_style_file(layer, path)
         if not ok:
             result.failed.append("{}: {}".format(layer.name(), message))
             continue
