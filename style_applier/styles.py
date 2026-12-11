@@ -53,20 +53,27 @@ def match_style(texts, styles):
     return best
 
 
+def _style_root(path):
+    try:
+        return ET.parse(path).getroot()
+    except (ET.ParseError, OSError, ValueError, LookupError):  # LookupError, ValueError: unsupported encoding
+        return None
+
+
 def style_geometry_type(path):
     """QgsWkbTypes geometry type stored in the style (0 point, 1 line, 2 polygon), or None if absent or unreadable."""
+    root = _style_root(path)
+    value = root.findtext("layerGeometryType") if root is not None else None
     try:
-        value = ET.parse(path).getroot().findtext("layerGeometryType")
         return int(value) if value is not None else None
-    except (ET.ParseError, OSError, ValueError):
+    except ValueError:
         return None
 
 
 def is_raster_style(path):
     """True for a style saved from a raster layer (layerType="Raster", or a <pipe> without <renderer-v2> in old files)."""
-    try:
-        root = ET.parse(path).getroot()
-    except (ET.ParseError, OSError):
+    root = _style_root(path)
+    if root is None:
         return False
     if root.get("layerType"):
         return root.get("layerType") != "Vector"

@@ -240,3 +240,12 @@ def test_raster_style_skipped(folder, content):
     raster.write_text(content, encoding="utf-8")
     result = apply_styles([(roads, str(raster))])
     assert result.wrong_geometry == ["gis_osm_roads_free_1"] and result.applied == []
+
+
+@pytest.mark.parametrize("encoding", ["x-unknown", "EUC-JP"])
+def test_style_with_unsupported_encoding_does_not_stop_batch(folder, encoding):
+    odd = folder / "Странный (odd).qml"
+    odd.write_text('<?xml version="1.0" encoding="{}"?><qgis/>'.format(encoding), encoding="ascii")
+    first, roads = add_layer("odd"), add_layer("gis_osm_roads_free_1")
+    result = apply_styles([(first, str(odd)), (roads, os.path.join(str(folder), ROADS_STYLE))])
+    assert "gis_osm_roads_free_1" in result.applied
