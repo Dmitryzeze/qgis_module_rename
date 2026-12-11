@@ -211,3 +211,21 @@ def test_truncated_style_not_partially_applied(folder):
     result = apply_styles([(roads, str(truncated))])
     assert result.applied == [] and len(result.failed) == 1
     assert roads.renderer().type() != "RuleRenderer"
+
+
+def test_symbology_only_style_keeps_other_settings(folder):
+    from qgis.core import QgsMapLayer, QgsPalLayerSettings, QgsVectorLayerSimpleLabeling
+
+    styled = add_layer("style source")
+    styled.setRenderer(QgsVectorLayer(os.path.join(str(folder), ROADS_STYLE)).renderer() or styled.renderer())
+    apply_styles([(styled, os.path.join(str(folder), ROADS_STYLE))])
+    path = str(folder / "Только символы (gis_osm_roads_free_1).qml")
+    assert styled.saveNamedStyle(path, QgsMapLayer.StyleCategory.Symbology)[1]
+    roads = add_layer("gis_osm_roads_free_1")
+    settings = QgsPalLayerSettings()
+    settings.fieldName = "fclass"
+    roads.setLabeling(QgsVectorLayerSimpleLabeling(settings))
+    roads.setLabelsEnabled(True)
+    assert apply_styles([(roads, path)]).applied == ["gis_osm_roads_free_1"]
+    assert roads.renderer().type() == "RuleRenderer"
+    assert roads.labelsEnabled() and roads.labeling() is not None

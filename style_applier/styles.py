@@ -1,7 +1,10 @@
+import operator
 import os
 import re
+from functools import reduce
 import xml.etree.ElementTree as ET
 
+from qgis.core import QgsMapLayer
 from qgis.PyQt.QtXml import QDomDocument
 
 _KEY_IN_BRACKETS = re.compile(r"\(([^()]*)\)\s*$")
@@ -74,7 +77,15 @@ def _import_style_file(layer, path):
     parsed = doc.setContent(content)  # (ok, message, line, column) tuple in PyQt
     if not (parsed[0] if isinstance(parsed, tuple) else parsed):
         return False, "файл стиля повреждён"
-    return layer.importNamedStyle(doc)
+    return layer.importNamedStyle(doc, _style_categories(doc))
+
+
+def _style_categories(doc):
+    """Categories saved in the file (styleCategories="Symbology|Labeling"), so parts missing from it are left alone."""
+    names = doc.documentElement().attribute("styleCategories").split("|")
+    flags = [getattr(QgsMapLayer.StyleCategory, name, None) for name in names if name]
+    flags = [flag for flag in flags if flag is not None]
+    return reduce(operator.or_, flags) if flags else QgsMapLayer.StyleCategory.AllStyleCategories
 
 
 class ApplyResult:
