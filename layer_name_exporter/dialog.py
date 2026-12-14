@@ -182,7 +182,8 @@ class LayerNameExporterDialog(QDialog):
         for item, layer_id, edit in self._layer_items:
             layer = project.mapLayer(layer_id)
             if layer is not None and item.checkState(LAYER_COLUMN) == Qt.CheckState.Checked:
-                pairs.append((edit.text(), layer.name()))
+                key = layer_pattern(layer) if edit.text() == edit.default_key else edit.text()
+                pairs.append((key, layer.name()))
         mapping, conflicts = build_mapping(pairs)
         if not mapping:
             QMessageBox.warning(self, self.windowTitle(), "Отметьте слои с заполненной частью layer_id.")

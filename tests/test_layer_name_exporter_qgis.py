@@ -225,3 +225,19 @@ def test_refresh_keeps_rows_of_shared_layer_in_same_named_groups():
     rows = [(item, edit) for item, lid, edit in dialog._layer_items if lid == layer.id()]
     assert [item.checkState(0) for item, _ in rows] == [Qt.CheckState.Checked, Qt.CheckState.Unchecked]
     assert [edit.text() for _, edit in rows] == [id_pattern(layer.id()), "excluded"]
+
+
+def test_untouched_key_follows_new_source(tmp_path):
+    def csv_uri(stem):
+        path = tmp_path / (stem + ".csv")
+        path.write_text("id,x,y\n1,0,0\n", encoding="utf-8")
+        return path.as_uri() + "?delimiter=,&xField=x&yField=y"
+
+    layer = QgsVectorLayer(csv_uri("gis_osm_roads_free_1"), "Реки", "delimitedtext")
+    QgsProject.instance().addMapLayer(layer)
+    dialog = LayerNameExporterDialog(get_iface())
+    layer.setDataSource(csv_uri("gis_osm_waterways_free_1"), "Реки", "delimitedtext")
+    path = str(tmp_path / "names.json")
+    dialog.set_file(path)
+    dialog._run()
+    assert read(path) == {"gis_osm_waterways_free_1": "Реки"}
