@@ -117,12 +117,14 @@ class LayerNameExporterDialog(QDialog):
         self.tree.expandAll()
 
     def _add_children(self, parent_item, node, state, path):
+        seen = {}
         for child in node.children():
             if QgsLayerTree.isGroup(child):
                 item = QTreeWidgetItem(parent_item, [child.name()])
                 item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsAutoTristate)
                 item.setCheckState(LAYER_COLUMN, Qt.CheckState.Unchecked)
-                self._add_children(item, child, state, path + "/" + child.name())
+                seen[child.name()] = seen.get(child.name(), 0) + 1
+                self._add_children(item, child, state, "{}/{}#{}".format(path, child.name(), seen[child.name()]))
             elif QgsLayerTree.isLayer(child) and child.layer() is not None:
                 layer_id = child.layerId()
                 default = (True, None) if state["check_all"] else state["layers"].get(layer_id, (True, None))

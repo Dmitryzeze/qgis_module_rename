@@ -210,3 +210,18 @@ def test_cyrillic_scratch_layer_gets_no_underscore_key():
     assert layer.id().startswith("__________")
     dialog = LayerNameExporterDialog(get_iface())
     assert dialog.key(layer.id()) == ""
+
+
+def test_refresh_keeps_rows_of_shared_layer_in_same_named_groups():
+    root = QgsProject.instance().layerTreeRoot()
+    first, second = root.addGroup("Копия"), root.addGroup("Копия")
+    layer = add_layer("Автодороги", first)
+    second.addLayer(layer)
+    dialog = LayerNameExporterDialog(get_iface())
+    rows = [(item, edit) for item, lid, edit in dialog._layer_items if lid == layer.id()]
+    rows[1][0].setCheckState(0, Qt.CheckState.Unchecked)
+    rows[1][1].setText("excluded")
+    add_layer("Другой", root)
+    rows = [(item, edit) for item, lid, edit in dialog._layer_items if lid == layer.id()]
+    assert [item.checkState(0) for item, _ in rows] == [Qt.CheckState.Checked, Qt.CheckState.Unchecked]
+    assert [edit.text() for _, edit in rows] == [id_pattern(layer.id()), "excluded"]
