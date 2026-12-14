@@ -21,8 +21,10 @@ from layer_name_exporter.dialog import SETTINGS_FILE, LayerNameExporterDialog  #
 from layer_name_exporter.export import build_mapping, id_pattern  # noqa: E402
 
 
-def add_layer(name, group=None):
-    layer = QgsVectorLayer("LineString?field=fclass:string", name, "memory")
+def add_layer(name, group=None, id_name="roads_free"):
+    """A memory layer named `name` whose id is built from `id_name` (QGIS turns Cyrillic in ids into '_')."""
+    layer = QgsVectorLayer("LineString?field=fclass:string", id_name, "memory")
+    layer.setName(name)
     project = QgsProject.instance()
     if group is None:
         project.addMapLayer(layer)
@@ -201,3 +203,10 @@ def test_gpkg_layername_exported_whole(tmp_path):
     QgsProject.instance().addMapLayer(layer)
     dialog = LayerNameExporterDialog(get_iface())
     assert dialog.key(layer.id()) == "gis_osm_roads_free_3d648gd"
+
+
+def test_cyrillic_scratch_layer_gets_no_underscore_key():
+    layer = add_layer("Автодороги", id_name="Автодороги")
+    assert layer.id().startswith("__________")
+    dialog = LayerNameExporterDialog(get_iface())
+    assert dialog.key(layer.id()) == ""
