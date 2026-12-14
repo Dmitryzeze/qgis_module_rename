@@ -343,3 +343,32 @@ def test_deleted_checked_group_selection_not_moved_to_sibling(project):
     assert reopened._checked_groups() == []
     reopened.reject()
     assert LayerRenamerDialog(get_iface())._checked_groups() == []
+
+
+def osm_layer(folder, file_stem, name):
+    """A point CSV layer whose source is <file_stem>.csv; a Cyrillic name gives a layer id of underscores."""
+    path = folder / (file_stem + ".csv")
+    path.write_text("id,x,y\n1,0,0\n", encoding="utf-8")
+    return QgsVectorLayer(path.as_uri() + "?delimiter=,&xField=x&yField=y", name, "delimitedtext")
+
+
+def test_cyrillic_layer_names_matched_by_source_file(tmp_path):
+    project = QgsProject.instance()
+    project.clear()
+    group = project.layerTreeRoot().addGroup("Карта")
+    roads = osm_layer(tmp_path, "gis_osm_roads_free_1", "Дороги")
+    rivers = osm_layer(tmp_path, "gis_osm_waterways_free_1", "Реки")
+    for layer in (roads, rivers):
+        assert layer.isValid()
+        project.addMapLayer(layer, False)
+        group.addLayer(layer)
+    assert "gis_osm" not in roads.id()
+    dlg = LayerRenamerDialog(get_iface())
+    dlg.set_group_checked(["Карта"])
+    dlg._add_layers_from_groups()
+    assert dlg._mapping() == {"gis_osm_roads_free": "Дороги", "gis_osm_waterways_free": "Реки"}
+    dlg._set_mapping({"gis_osm_roads_free": "Автодороги"})
+    assert dlg.table.item(0, 1).text() == "1: Дороги"
+    dlg._run()
+    assert (roads.name(), rivers.name()) == ("Автодороги", "Реки")
+    project.clear()

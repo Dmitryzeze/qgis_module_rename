@@ -3,7 +3,10 @@ import os
 import re
 import tempfile
 
+from qgis.core import QgsProviderRegistry
+
 _QGIS_ID_SUFFIX = re.compile(r"_[0-9a-f]{8}(_[0-9a-f]{4}){3}_[0-9a-f]{12}$", re.IGNORECASE)
+_NUMBER_SUFFIX = re.compile(r"_\d+$")
 
 
 class RenameResult:
@@ -41,23 +44,55 @@ def id_pattern(layer_id):
     return stripped or layer_id
 
 
+def source_name(layer):
+    """Sublayer name (layername=) or source file name without extension: gis_osm_roads_free_1; "" if none.
+    QGIS builds layer ids from layer names and turns Cyrillic into '_', so the OSM name often survives only here."""
+    parts = QgsProviderRegistry.instance().decodeUri(layer.providerType(), layer.source())
+    name = str(parts.get("layerName") or "").strip()
+    if name:
+        return name
+    for path in (str(parts.get("path") or ""), layer.source().split("|")[0]):
+        if path and os.path.isfile(path):
+            return os.path.splitext(os.path.basename(path))[0]
+    return ""
+
+
+def layer_texts(layer):
+    """Texts a table key is looked up in: the layer id and the source name."""
+    return [text for text in (layer.id(), source_name(layer)) if text]
+
+
+def layer_pattern(layer):
+    """Key «Слои из групп» proposes: source name without the number (gis_osm_roads_free_1 -> gis_osm_roads_free),
+    else the layer id without its unique suffix."""
+    name = source_name(layer)
+    if name:
+        return _NUMBER_SUFFIX.sub("", name) or name
+    return id_pattern(layer.id())
+
+
+def key_matches(key, layer):
+    """Whether a casefolded table key is part of the layer id or source name."""
+    return bool(key) and any(key in text.casefold() for text in layer_texts(layer))
+
+
 def _rules(mapping):
     """(key, name) pairs, longest key first, so the most specific key wins; blank keys/names are ignored."""
     rules = [(str(k).strip().casefold(), v) for k, v in mapping.items() if str(k).strip() and str(v).strip()]
     return sorted(rules, key=lambda rule: len(rule[0]), reverse=True)
 
 
-def _match(layer_id, rules):
-    layer_id = layer_id.casefold()
+def _match(texts, rules):
+    texts = [text.casefold() for text in texts]
     for key, name in rules:
-        if key in layer_id:
+        if any(key in text for text in texts):
             return name
     return None
 
 
-def matching_name(layer_id, mapping):
-    """New name for a layer whose id contains a key of `mapping` (case-insensitive, longest key wins)."""
-    return _match(layer_id, _rules(mapping))
+def matching_name(layer_id, mapping, source=""):
+    """New name for a layer whose id or source name contains a key of `mapping` (case-insensitive, longest key wins)."""
+    return _match([layer_id, source], _rules(mapping))
 
 
 def layers_in_groups(groups):
@@ -73,11 +108,11 @@ def layers_in_groups(groups):
 
 
 def rename_layers(layers, mapping):
-    """Renames every layer whose id contains a key of `mapping`."""
+    """Renames every layer whose id or source name contains a key of `mapping`."""
     rules = _rules(mapping)
     result = RenameResult()
     for layer in layers:
-        new_name = _match(layer.id(), rules)
+        new_name = _match(layer_texts(layer), rules)
         if new_name is None:
             result.unmapped += 1
         elif layer.name() == new_name:

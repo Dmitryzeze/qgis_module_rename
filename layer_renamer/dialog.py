@@ -22,7 +22,7 @@ from qgis.PyQt.QtWidgets import (
     QVBoxLayout,
 )
 
-from .renamer import id_pattern, layers_in_groups, load_mapping, rename_layers, save_mapping
+from .renamer import key_matches, layer_pattern, layers_in_groups, load_mapping, rename_layers, save_mapping
 
 PROJECT_SCOPE = "layer_renamer"
 CHECKED_PROPERTY = "layer_renamer/checked"
@@ -229,7 +229,7 @@ class LayerRenamerDialog(QDialog):
             names = [
                 layer.name()
                 for layer in QgsProject.instance().mapLayers().values()
-                if key and key in layer.id().casefold()
+                if key_matches(key, layer)
             ]
             current.setText("{}: {}".format(len(names), ", ".join(sorted(names))) if names else "— нет слоёв —")
 
@@ -273,16 +273,14 @@ class LayerRenamerDialog(QDialog):
             return
         keys = [key.casefold() for key in self._mapping()]
         covered = [
-            layer_id.casefold()
-            for layer_id in QgsProject.instance().mapLayers()
-            if any(key in layer_id.casefold() for key in keys)
+            layer for layer in QgsProject.instance().mapLayers().values() if any(key_matches(key, layer) for key in keys)
         ]
         patterns = {}
         for layer in layers_in_groups(groups):
-            if not any(key in layer.id().casefold() for key in keys):
-                pattern = id_pattern(layer.id())
+            if not any(key_matches(key, layer) for key in keys):
+                pattern = layer_pattern(layer)
                 # A pattern that also matches a layer covered by an existing rule could take over that layer.
-                if not any(pattern.casefold() in layer_id for layer_id in covered):
+                if not any(key_matches(pattern.casefold(), other) for other in covered):
                     patterns.setdefault(pattern.casefold(), (pattern, set()))[1].add(layer.name())
         for pattern, names in patterns.values():
             # Layers sharing a pattern but named differently get a blank name: nothing is renamed until it is filled in.
