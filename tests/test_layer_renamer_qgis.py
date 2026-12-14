@@ -366,8 +366,8 @@ def test_cyrillic_layer_names_matched_by_source_file(tmp_path):
     dlg = LayerRenamerDialog(get_iface())
     dlg.set_group_checked(["Карта"])
     dlg._add_layers_from_groups()
-    assert dlg._mapping() == {"gis_osm_roads_free": "Дороги", "gis_osm_waterways_free": "Реки"}
-    dlg._set_mapping({"gis_osm_roads_free": "Автодороги"})
+    assert dlg._mapping() == {"gis_osm_roads_free_1": "Дороги", "gis_osm_waterways_free_1": "Реки"}
+    dlg._set_mapping({"gis_osm_roads_free_1": "Автодороги"})
     assert dlg.table.item(0, 1).text() == "1: Дороги"
     dlg._run()
     assert (roads.name(), rivers.name()) == ("Автодороги", "Реки")
