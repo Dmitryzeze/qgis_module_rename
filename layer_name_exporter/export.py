@@ -3,7 +3,10 @@ import os
 import re
 import tempfile
 
+from qgis.core import QgsProviderRegistry
+
 _QGIS_ID_SUFFIX = re.compile(r"_[0-9a-f]{8}(_[0-9a-f]{4}){3}_[0-9a-f]{12}$", re.IGNORECASE)
+_NUMBER_SUFFIX = re.compile(r"_\d+$")
 
 
 def id_pattern(layer_id):
@@ -12,6 +15,28 @@ def id_pattern(layer_id):
     if stripped == layer_id and "_" in layer_id:
         stripped = layer_id.rsplit("_", 1)[0]
     return stripped or layer_id
+
+
+def source_name(layer):
+    """Sublayer name (layername=) or source file name without extension: gis_osm_roads_free_1; "" if none.
+    QGIS builds layer ids from layer names and turns Cyrillic into '_', so the OSM name often survives only here."""
+    parts = QgsProviderRegistry.instance().decodeUri(layer.providerType(), layer.source())
+    name = str(parts.get("layerName") or "").strip()
+    if name:
+        return name
+    for path in (str(parts.get("path") or ""), layer.source().split("|")[0]):
+        if path and os.path.isfile(path):
+            return os.path.splitext(os.path.basename(path))[0]
+    return ""
+
+
+def layer_pattern(layer):
+    """Same as Layer Renamer's «Слои из групп»: source name without the number (gis_osm_roads_free_1 ->
+    gis_osm_roads_free), else the layer id without its unique suffix."""
+    name = source_name(layer)
+    if name:
+        return _NUMBER_SUFFIX.sub("", name) or name
+    return id_pattern(layer.id())
 
 
 def build_mapping(pairs):

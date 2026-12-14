@@ -17,7 +17,7 @@ from qgis.PyQt.QtWidgets import (
     QVBoxLayout,
 )
 
-from .export import build_mapping, id_pattern, save_mapping
+from .export import build_mapping, layer_pattern, save_mapping
 
 SETTINGS_FILE = "layer_name_exporter/file"
 LAYER_COLUMN, KEY_COLUMN = range(2)
@@ -107,7 +107,7 @@ class LayerNameExporterDialog(QDialog):
         state = {"check_all": not self._layer_items, "rows": {}, "layers": {}}
         for item, layer_id, edit in self._layer_items:
             checked = item.checkState(LAYER_COLUMN) == Qt.CheckState.Checked
-            key = edit.text() if edit.text() != id_pattern(layer_id) else None
+            key = edit.text() if edit.text() != edit.default_key else None
             state["rows"][(item.data(LAYER_COLUMN, Qt.ItemDataRole.UserRole), layer_id)] = (checked, key)
             was_checked, was_key = state["layers"].get(layer_id, (False, None))
             state["layers"][layer_id] = (was_checked or checked, key if was_key is None else was_key)
@@ -135,7 +135,9 @@ class LayerNameExporterDialog(QDialog):
         item.setCheckState(LAYER_COLUMN, Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
         item.setToolTip(LAYER_COLUMN, layer.id())
         item.setData(LAYER_COLUMN, Qt.ItemDataRole.UserRole, path)
-        edit = QLineEdit(id_pattern(layer.id()) if key is None else key)
+        default_key = layer_pattern(layer)
+        edit = QLineEdit(default_key if key is None else key)
+        edit.default_key = default_key
         self.tree.setItemWidget(item, KEY_COLUMN, edit)
         self._layer_items.append((item, layer.id(), edit))
 

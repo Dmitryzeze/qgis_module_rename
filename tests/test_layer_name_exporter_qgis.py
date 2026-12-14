@@ -173,3 +173,18 @@ def test_cleared_key_stays_cleared_on_refresh():
     dialog.set_key(layer.id(), "")
     add_layer("Другой")
     assert dialog.key(layer.id()) == ""
+
+
+def test_cyrillic_layer_exported_with_source_file_key(tmp_path):
+    csv = tmp_path / "gis_osm_roads_free_1.csv"
+    csv.write_text("id,x,y\n1,0,0\n", encoding="utf-8")
+    layer = QgsVectorLayer(csv.as_uri() + "?delimiter=,&xField=x&yField=y", "Автодороги", "delimitedtext")
+    assert layer.isValid()
+    QgsProject.instance().addMapLayer(layer)
+    assert "gis_osm" not in layer.id()
+    dialog = LayerNameExporterDialog(get_iface())
+    assert dialog.key(layer.id()) == "gis_osm_roads_free"
+    path = str(tmp_path / "names.json")
+    dialog.set_file(path)
+    dialog._run()
+    assert read(path) == {"gis_osm_roads_free": "Автодороги"}
