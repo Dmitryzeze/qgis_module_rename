@@ -6,7 +6,6 @@ import tempfile
 from qgis.core import QgsProviderRegistry
 
 _QGIS_ID_SUFFIX = re.compile(r"_[0-9a-f]{8}(_[0-9a-f]{4}){3}_[0-9a-f]{12}$", re.IGNORECASE)
-_NUMBER_SUFFIX = re.compile(r"_\d+$")
 
 
 def id_pattern(layer_id):
@@ -31,12 +30,9 @@ def source_name(layer):
 
 
 def layer_pattern(layer):
-    """Same as Layer Renamer's «Слои из групп»: source name without the number (gis_osm_roads_free_1 ->
-    gis_osm_roads_free), else the layer id without its unique suffix."""
-    name = source_name(layer)
-    if name:
-        return _NUMBER_SUFFIX.sub("", name) or name
-    return id_pattern(layer.id())
+    """Same as Layer Renamer's «Слои из групп»: the whole source name (layername= or file name, e.g.
+    gis_osm_roads_free_1), else the layer id without its unique suffix."""
+    return source_name(layer) or id_pattern(layer.id())
 
 
 def build_mapping(pairs):

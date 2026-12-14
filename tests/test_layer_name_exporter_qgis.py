@@ -8,7 +8,7 @@ import pytest
 pytest.importorskip("qgis.core")
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from qgis.core import QgsProject, QgsVectorLayer  # noqa: E402
+from qgis.core import QgsProject, QgsVectorFileWriter, QgsVectorLayer  # noqa: E402
 from qgis.PyQt.QtCore import QSettings, Qt  # noqa: E402
 from qgis.PyQt.QtWidgets import QMessageBox  # noqa: E402
 from qgis.testing import start_app  # noqa: E402
@@ -183,8 +183,21 @@ def test_cyrillic_layer_exported_with_source_file_key(tmp_path):
     QgsProject.instance().addMapLayer(layer)
     assert "gis_osm" not in layer.id()
     dialog = LayerNameExporterDialog(get_iface())
-    assert dialog.key(layer.id()) == "gis_osm_roads_free"
+    assert dialog.key(layer.id()) == "gis_osm_roads_free_1"
     path = str(tmp_path / "names.json")
     dialog.set_file(path)
     dialog._run()
-    assert read(path) == {"gis_osm_roads_free": "Автодороги"}
+    assert read(path) == {"gis_osm_roads_free_1": "Автодороги"}
+
+
+def test_gpkg_layername_exported_whole(tmp_path):
+    gpkg = str(tmp_path / "map.gpkg")
+    source = QgsVectorLayer("LineString?crs=EPSG:4326", "x", "memory")
+    options = QgsVectorFileWriter.SaveVectorOptions()
+    options.driverName, options.layerName = "GPKG", "gis_osm_roads_free_3d648gd"
+    QgsVectorFileWriter.writeAsVectorFormatV3(source, gpkg, QgsProject.instance().transformContext(), options)
+    layer = QgsVectorLayer(gpkg + "|layername=gis_osm_roads_free_3d648gd", "Автодороги", "ogr")
+    assert layer.isValid()
+    QgsProject.instance().addMapLayer(layer)
+    dialog = LayerNameExporterDialog(get_iface())
+    assert dialog.key(layer.id()) == "gis_osm_roads_free_3d648gd"
