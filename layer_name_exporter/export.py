@@ -32,9 +32,12 @@ def source_name(layer):
 
 def layer_pattern(layer):
     """Same as Layer Renamer's «Слои из групп»: the whole source name (layername= or file name, e.g.
-    gis_osm_roads_free_1), else the layer id without its unique suffix; "" if that has no letter (a Cyrillic name
+    gis_osm_roads_free_1), else the layer id without its unique suffix, or "" if that id part has no letter (a Cyrillic name
     gives an id of underscores, which would be found in the ids of unrelated Cyrillic-named layers)."""
-    key = source_name(layer) or id_pattern(layer.id())
+    key = source_name(layer)
+    if key:
+        return key
+    key = id_pattern(layer.id())
     return key if _LETTER.search(key) else ""
 
 

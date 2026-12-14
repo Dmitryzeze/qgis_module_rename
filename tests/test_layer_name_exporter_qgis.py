@@ -241,3 +241,12 @@ def test_untouched_key_follows_new_source(tmp_path):
     dialog.set_file(path)
     dialog._run()
     assert read(path) == {"gis_osm_waterways_free_1": "Реки"}
+
+
+def test_numeric_source_name_kept(tmp_path):
+    csv = tmp_path / "2024.csv"
+    csv.write_text("id,x,y\n1,0,0\n", encoding="utf-8")
+    layer = QgsVectorLayer(csv.as_uri() + "?delimiter=,&xField=x&yField=y", "Дороги", "delimitedtext")
+    QgsProject.instance().addMapLayer(layer)
+    dialog = LayerNameExporterDialog(get_iface())
+    assert dialog.key(layer.id()) == "2024"
