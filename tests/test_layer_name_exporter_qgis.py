@@ -227,7 +227,7 @@ def test_refresh_keeps_rows_of_shared_layer_in_same_named_groups():
     assert [edit.text() for _, edit in rows] == [id_pattern(layer.id()), "excluded"]
 
 
-def test_untouched_key_follows_new_source(tmp_path):
+def test_untouched_key_follows_new_source(tmp_path, monkeypatch):
     def csv_uri(stem):
         path = tmp_path / (stem + ".csv")
         path.write_text("id,x,y\n1,0,0\n", encoding="utf-8")
@@ -239,8 +239,27 @@ def test_untouched_key_follows_new_source(tmp_path):
     layer.setDataSource(csv_uri("gis_osm_waterways_free_1"), "Реки", "delimitedtext")
     path = str(tmp_path / "names.json")
     dialog.set_file(path)
+    shown = []
+    monkeypatch.setattr(QMessageBox, "information", lambda parent, title, text: shown.append(text))
+    dialog._run()
+    assert shown and not os.path.exists(path)
+    assert dialog.key(layer.id()) == "gis_osm_waterways_free_1"
     dialog._run()
     assert read(path) == {"gis_osm_waterways_free_1": "Реки"}
+    assert len(shown) == 1
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symbolic links need extra rights on Windows")
+def test_overwrite_through_symlink_updates_target(tmp_path):
+    from layer_name_exporter.export import save_mapping
+
+    target = tmp_path / "real.json"
+    target.write_text("{}", encoding="utf-8")
+    link = tmp_path / "link.json"
+    link.symlink_to(target)
+    save_mapping(str(link), {"roads": "Дороги"})
+    assert link.is_symlink()
+    assert read(str(target)) == {"roads": "Дороги"}
 
 
 def test_numeric_source_name_kept(tmp_path):

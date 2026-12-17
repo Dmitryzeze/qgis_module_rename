@@ -167,6 +167,20 @@ class LayerNameExporterDialog(QDialog):
                 return edit.text()
         return None
 
+    def _update_default_keys(self):
+        """Untouched keys follow a changed layer source; True if any shown key changed."""
+        project, changed = QgsProject.instance(), False
+        for _, layer_id, edit in self._layer_items:
+            layer = project.mapLayer(layer_id)
+            if layer is None or edit.text() != edit.default_key:
+                continue
+            default_key = layer_pattern(layer)
+            if default_key != edit.default_key:
+                edit.default_key = default_key
+                edit.setText(default_key)
+                changed = True
+        return changed
+
     # Export
 
     def _run(self):
@@ -177,13 +191,19 @@ class LayerNameExporterDialog(QDialog):
         if not path.lower().endswith(".json"):
             path += ".json"
             self.file_edit.setText(path)
+        if self._update_default_keys():
+            QMessageBox.information(
+                self,
+                self.windowTitle(),
+                "У некоторых слоёв сменился источник, часть layer_id обновлена. Проверьте её и нажмите «Выгрузить» ещё раз.",
+            )
+            return
         project = QgsProject.instance()
         pairs = []
         for item, layer_id, edit in self._layer_items:
             layer = project.mapLayer(layer_id)
             if layer is not None and item.checkState(LAYER_COLUMN) == Qt.CheckState.Checked:
-                key = layer_pattern(layer) if edit.text() == edit.default_key else edit.text()
-                pairs.append((key, layer.name()))
+                pairs.append((edit.text(), layer.name()))
         mapping, conflicts = build_mapping(pairs)
         if not mapping:
             QMessageBox.warning(self, self.windowTitle(), "Отметьте слои с заполненной частью layer_id.")
