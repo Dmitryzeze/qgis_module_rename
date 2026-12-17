@@ -444,3 +444,17 @@ def test_metadata_has_required_fields():
     meta.read(os.path.join(os.path.dirname(style_applier.__file__), "metadata.txt"), encoding="utf-8")
     for field in ("name", "description", "version", "qgisMinimumVersion", "author", "email", "about"):
         assert meta["general"].get(field), field
+
+
+def test_chosen_level_comes_back_after_project_switch(folder):
+    root = QgsProject.instance().layerTreeRoot()
+    root.addGroup("Страна А").addGroup("Центральный")
+    dlg = StyleApplierDialog(get_iface())
+    dlg.set_folder(str(folder))
+    dlg.set_target_level(2)
+    QgsProject.instance().clear()
+    assert dlg.target_combo.currentData() == 0
+    root = QgsProject.instance().layerTreeRoot()
+    root.addGroup("Страна Б").addGroup("Северный")
+    dlg.refresh()
+    assert dlg.target_combo.currentData() == 2

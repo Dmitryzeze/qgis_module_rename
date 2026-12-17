@@ -162,10 +162,9 @@ class StyleApplierDialog(QDialog):
         self.tree.expandAll()
 
     def _fill_targets(self):
-        """Levels of the project's groups for «Расставлять внутри»; the chosen one stays chosen while it exists."""
-        current = self.target_combo.currentData()
-        if current is None:
-            current = QSettings().value(SETTINGS_LEVEL, 0, type=int)
+        """Levels of the project's groups for «Расставлять внутри»; the chosen level stays chosen while it exists and
+        comes back when a project that has it is opened."""
+        current = QSettings().value(SETTINGS_LEVEL, 0, type=int)
         self.target_combo.clear()
         self.target_combo.addItem("весь проект (верхний уровень)", 0)
         for depth, names in sorted(group_levels(QgsProject.instance().layerTreeRoot()).items()):
@@ -174,6 +173,7 @@ class StyleApplierDialog(QDialog):
         self.target_combo.setCurrentIndex(max(self.target_combo.findData(current), 0))
 
     def set_target_level(self, depth):
+        QSettings().setValue(SETTINGS_LEVEL, depth)
         self._fill_targets()
         self.target_combo.setCurrentIndex(max(self.target_combo.findData(depth), 0))
 
