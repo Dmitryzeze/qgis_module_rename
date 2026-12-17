@@ -3,6 +3,7 @@ import os
 from qgis.core import Qgis, QgsLayerTree, QgsProject, QgsVectorLayer
 from qgis.PyQt.QtCore import QSettings, Qt
 from qgis.PyQt.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
@@ -18,7 +19,8 @@ from qgis.PyQt.QtWidgets import (
     QVBoxLayout,
 )
 
-from .styles import apply_styles, find_styles, layer_texts, match_style, style_key
+from .layout import LAYOUT_FILE, arrange_layers, read_layout
+from .styles import apply_styles, find_styles, match_layer_style, style_key
 
 SETTINGS_FOLDER = "style_applier/folder"
 LAYER_COLUMN, STYLE_COLUMN = range(2)
@@ -31,6 +33,7 @@ class StyleApplierDialog(QDialog):
         self.setWindowTitle("Применение стилей из папки")
         self.resize(760, 560)
         self._styles = []
+        self._layout = None
         self._layer_items = []
 
         self.folder_edit = QLineEdit(QSettings().value(SETTINGS_FOLDER, "", type=str))
@@ -61,6 +64,12 @@ class StyleApplierDialog(QDialog):
         select_row.addWidget(none_btn)
         select_row.addStretch(1)
 
+        self.layout_check = QCheckBox("Расставить слои по группам и в порядке, как в исходной карте")
+        self.layout_check.setToolTip(
+            "Порядок и группы берутся из файла {} в папке стилей; его сохраняет Style Exporter".format(LAYOUT_FILE)
+        )
+        self.layout_check.setChecked(True)
+
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         apply_btn = buttons.addButton("Применить", QDialogButtonBox.ButtonRole.ApplyRole)
         apply_btn.clicked.connect(self._run)
@@ -71,6 +80,7 @@ class StyleApplierDialog(QDialog):
         layout.addWidget(self.info_label)
         layout.addWidget(self.tree, 1)
         layout.addLayout(select_row)
+        layout.addWidget(self.layout_check)
         layout.addWidget(buttons)
 
         project = QgsProject.instance()
@@ -109,6 +119,8 @@ class StyleApplierDialog(QDialog):
         manual = self._manual_choices()
         folder = self.folder_edit.text().strip()
         self._styles = find_styles(folder)
+        self._layout = read_layout(folder)
+        self.layout_check.setEnabled(self._layout is not None)
         if not folder:
             self.info_label.setText("Укажите папку с файлами стилей.")
         elif not os.path.isdir(folder):
@@ -117,7 +129,10 @@ class StyleApplierDialog(QDialog):
             self.info_label.setText(
                 "Найдено стилей: {}. Стиль подбирается по тексту в скобках в имени файла, "
                 "например «Автодороги (gis_osm_roads_free_1).qml» подходит слоям с gis_osm_roads_free "
-                "в ID, имени или файле источника.".format(len(self._styles))
+                "в ID, имени или файле источника и с той же геометрией (точки, линии, полигоны).{}".format(
+                    len(self._styles),
+                    "" if self._layout is None else " Порядок слоёв и группы исходной карты найдены.",
+                )
             )
         self.tree.clear()
         self._layer_items = []
@@ -129,7 +144,7 @@ class StyleApplierDialog(QDialog):
         project, manual = QgsProject.instance(), {}
         for _, layer_id, combo in self._layer_items:
             layer = project.mapLayer(layer_id)
-            if layer is not None and combo.currentData() != match_style(layer_texts(layer), self._styles):
+            if layer is not None and combo.currentData() != match_layer_style(layer, self._styles):
                 manual[layer_id] = combo.currentData()
         return manual
 
@@ -153,7 +168,7 @@ class StyleApplierDialog(QDialog):
         combo.addItem("— не применять —", None)
         for path in self._styles:
             combo.addItem("{} [{}]".format(os.path.basename(path), style_key(path)), path)
-        matched = match_style(layer_texts(layer), self._styles)
+        matched = match_layer_style(layer, self._styles)
         if layer.id() in manual and (manual[layer.id()] is None or manual[layer.id()] in self._styles):
             matched = manual[layer.id()]
         if matched is not None:
@@ -204,9 +219,18 @@ class StyleApplierDialog(QDialog):
             QMessageBox.warning(self, self.windowTitle(), "Отметьте слои, для которых выбран стиль.")
             return
         result = apply_styles(pairs)
+        arranged = 0
+        if result.applied_pairs and self._layout is not None and self.layout_check.isChecked():
+            placed = {}
+            for layer, path in result.applied_pairs:
+                placed.setdefault(os.path.basename(path).casefold(), []).append(layer.id())
+            arranged = arrange_layers(project.layerTreeRoot(), self._layout, placed)
+            self.refresh()
         if result.applied:
             project.setDirty(True)
         lines = ["Стиль применён к слоям: {}".format(len(result.applied))]
+        if arranged:
+            lines[0] += ", расставлено по группам: {}".format(arranged)
         if result.wrong_geometry:
             lines.append("Пропущены (другой тип геометрии, чем у стиля): " + ", ".join(result.wrong_geometry))
         if no_style:

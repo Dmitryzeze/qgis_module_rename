@@ -1,4 +1,5 @@
 """Run with the Python interpreter shipped with QGIS (QT_QPA_PLATFORM=offscreen works)."""
+import json
 import os
 import sys
 
@@ -15,6 +16,7 @@ start_app()
 
 import style_applier  # noqa: E402
 from style_applier.dialog import StyleApplierDialog  # noqa: E402
+from style_applier.layout import LAYOUT_FILE  # noqa: E402
 from style_applier.styles import (  # noqa: E402
     apply_styles,
     find_styles,
@@ -261,3 +263,68 @@ def test_refresh_keeps_manual_style_choices(folder):
     dlg.refresh()
     assert dlg.chosen_style(roads.id()) is None
     assert dlg.chosen_style(water.id()) == other
+
+
+def test_same_source_styles_go_to_layers_of_their_name_and_geometry(tmp_path):
+    forest = write_style(tmp_path, "Леса (gis_osm_landuse_a_free_1).qml", "Polygon")
+    parks = write_style(tmp_path, "Парки (gis_osm_landuse_a_free_1).qml", "Polygon")
+    roads = write_style(tmp_path, "Автодороги (gis_osm_roads_free_3d648gd).qml")
+    styles = find_styles(str(tmp_path))
+    assert style_key(roads) == "gis_osm_roads_free"
+    assert match_style(["gis_osm_landuse_a_free_1"], styles, "Парки", 2) == parks
+    assert match_style(["gis_osm_landuse_a_free_1"], styles, "Леса", 2) == forest
+    assert match_style(["gis_osm_landuse_a_free_1"], styles, "Леса", 0) is None
+    assert match_style(["gis_osm_roads_free_9ab12cd"], styles, "Дороги", 1) == roads
+    assert match_style(["gis_osm_roads_free_9ab12cd"], styles, "Дороги", 2) is None
+
+
+def write_layout(folder, tree):
+    with open(os.path.join(str(folder), LAYOUT_FILE), "w", encoding="utf-8") as f:
+        json.dump({"version": 1, "tree": tree}, f, ensure_ascii=False)
+
+
+LAYOUT = [
+    {"group": "Транспорт", "visible": False, "children": [{"name": "Автодороги", "style": ROADS_STYLE, "visible": True}]},
+    {"group": "Застройка", "visible": True, "children": [
+        {"group": "Здания", "visible": True, "children": [
+            {"name": "Здания", "style": "Здания (gis_osm_buildings_a_free_1).qml", "visible": False},
+        ]},
+        {"group": "Пустая", "visible": True, "children": [{"name": "Реки", "style": "Реки (x).qml"}]},
+    ]},
+]
+
+
+@pytest.mark.parametrize("arrange", [True, False])
+def test_layout_puts_layers_into_groups(folder, arrange):
+    write_layout(folder, LAYOUT)
+    other = add_layer("прочее", "Point", "?field=x:string")
+    buildings = add_layer("gis_osm_buildings_a_free_1", "Polygon")
+    roads = add_layer("gis_osm_roads_free_1")
+    dlg = StyleApplierDialog(get_iface())
+    dlg.set_folder(str(folder))
+    assert dlg.layout_check.isEnabled()
+    dlg.layout_check.setChecked(arrange)
+    dlg._check_matched()
+    dlg._run()
+    root = QgsProject.instance().layerTreeRoot()
+    if not arrange:
+        assert [c.name() for c in root.children()] == ["gis_osm_roads_free_1", "gis_osm_buildings_a_free_1", "прочее"]
+        return
+    transport, built, rest = root.children()
+    assert (transport.name(), transport.itemVisibilityChecked()) == ("Транспорт", False)
+    assert [c.layerId() for c in transport.children()] == [roads.id()]
+    assert built.name() == "Застройка" and [c.name() for c in built.children()] == ["Здания"]
+    houses = built.children()[0].children()
+    assert [c.layerId() for c in houses] == [buildings.id()] and not houses[0].itemVisibilityChecked()
+    assert rest.layerId() == other.id()
+    assert dlg.chosen_style(roads.id()) == os.path.join(str(folder), ROADS_STYLE)
+
+
+def test_without_layout_file_nothing_moves(folder):
+    add_layer("gis_osm_roads_free_1")
+    dlg = StyleApplierDialog(get_iface())
+    dlg.set_folder(str(folder))
+    assert not dlg.layout_check.isEnabled()
+    dlg._check_matched()
+    dlg._run()
+    assert [c.name() for c in QgsProject.instance().layerTreeRoot().children()] == ["gis_osm_roads_free_1"]
