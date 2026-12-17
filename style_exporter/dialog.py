@@ -1,8 +1,10 @@
+import json
 import os
 
 from qgis.core import Qgis, QgsLayerTree, QgsProject, QgsVectorLayer
 from qgis.PyQt.QtCore import QSettings, Qt
 from qgis.PyQt.QtWidgets import (
+    QComboBox,
     QDialog,
     QDialogButtonBox,
     QFileDialog,
@@ -17,7 +19,17 @@ from qgis.PyQt.QtWidgets import (
     QVBoxLayout,
 )
 
-from .export import LAYOUT_FILE, applier_key, export_styles, layer_key, layout_tree, save_layout, style_file_name
+from .export import (
+    LAYOUT_FILE,
+    applier_key,
+    export_styles,
+    find_group,
+    group_choices,
+    layer_key,
+    layout_tree,
+    save_layout,
+    style_file_name,
+)
 
 SETTINGS_FOLDER = "style_exporter/folder"
 APPLIER_FOLDER = "style_applier/folder"
@@ -65,6 +77,15 @@ class StyleExporterDialog(QDialog):
         select_row.addWidget(none_btn)
         select_row.addStretch(1)
 
+        self.start_combo = QComboBox()
+        self.start_combo.setToolTip(
+            "Группы и порядок слоёв сохраняются начиная с этой группы; Style Applier расставит их внутри группы, "
+            "которую вы выберете в другом проекте"
+        )
+        start_row = QHBoxLayout()
+        start_row.addWidget(QLabel("Сохранить расположение слоёв, начиная с:"))
+        start_row.addWidget(self.start_combo, 1)
+
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         export_btn = buttons.addButton("Выгрузить", QDialogButtonBox.ButtonRole.ApplyRole)
         export_btn.clicked.connect(self._run)
@@ -75,6 +96,7 @@ class StyleExporterDialog(QDialog):
         layout.addWidget(info)
         layout.addWidget(self.tree, 1)
         layout.addLayout(select_row)
+        layout.addLayout(start_row)
         layout.addWidget(buttons)
 
         project = QgsProject.instance()
@@ -115,10 +137,25 @@ class StyleExporterDialog(QDialog):
         checked = set(self._checked_layer_ids())
         known = {layer_id for _, layer_id, _ in self._layer_items}
         keys = self._edited_keys()
+        self._fill_starts()
         self.tree.clear()
         self._layer_items = []
         self._add_children(self.tree.invisibleRootItem(), QgsProject.instance().layerTreeRoot(), checked, keys, check_all, known)
         self.tree.expandAll()
+
+    def _fill_starts(self):
+        """Groups of the project for «начиная с»; the chosen one stays chosen while it exists."""
+        current = self.start_combo.currentData()
+        self.start_combo.clear()
+        self.start_combo.addItem("весь проект", "[]")
+        for label, path in group_choices(QgsProject.instance().layerTreeRoot()):
+            self.start_combo.addItem(label, json.dumps(path, ensure_ascii=False))
+        index = self.start_combo.findData(current) if current else 0
+        self.start_combo.setCurrentIndex(max(index, 0))
+
+    def set_start_group(self, path):
+        self._fill_starts()
+        self.start_combo.setCurrentIndex(max(self.start_combo.findData(json.dumps(path, ensure_ascii=False)), 0))
 
     def _edited_keys(self):
         return {layer_id: edit.text() for _, layer_id, edit in self._layer_items if edit.text() != edit.default_key}
@@ -217,11 +254,14 @@ class StyleExporterDialog(QDialog):
         saved = {os.path.normcase(path) for path in result.saved}
         styles = {lid: value for lid, value in keys.items() if os.path.normcase(os.path.join(folder, value[0])) in saved}
         lines = ["Сохранено стилей: {} в папку {}".format(len(result.saved), folder)]
-        if styles:
+        start = find_group(project.layerTreeRoot(), json.loads(self.start_combo.currentData() or "[]"))
+        if styles and start is not None:
             try:
-                save_layout(folder, layout_tree(project.layerTreeRoot(), styles))
+                save_layout(folder, layout_tree(start, styles))
             except OSError as e:
                 result.failed.append("{}: {}".format(LAYOUT_FILE, e))
+        elif styles:
+            result.failed.append("{}: группа «начиная с» удалена, расположение не сохранено".format(LAYOUT_FILE))
         if same_file:
             lines.append("Пропущены (то же имя файла, что у другого слоя): " + ", ".join(same_file))
         shared = [" / ".join(names) for names in by_key.values() if len(names) > 1]

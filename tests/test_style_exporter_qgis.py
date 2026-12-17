@@ -321,3 +321,28 @@ def test_source_change_while_open_exports_new_key(tmp_path):
     dialog.set_folder(str(out))
     dialog._run()
     assert qml_files(str(out)) == ["Дороги (new_roads).qml"]
+
+
+def test_layout_saved_from_chosen_group(tmp_path):
+    project = QgsProject.instance()
+    root = project.layerTreeRoot()
+    base = QgsVectorLayer("Point?field=fclass:string", "Подложка", "memory")
+    project.addMapLayer(base)
+    transport = root.addGroup("Регион А").addGroup("Карта").addGroup("Транспорт")
+    roads = QgsVectorLayer("LineString?field=fclass:string", "Автодороги", "memory")
+    project.addMapLayer(roads, False)
+    transport.addLayer(roads)
+    dialog = StyleExporterDialog(get_iface())
+    dialog.set_start_group([["Регион А", 0], ["Карта", 0]])
+    assert dialog.start_combo.currentText().strip() == "Карта"
+    dialog.set_folder(str(tmp_path))
+    dialog._run()
+    with open(os.path.join(str(tmp_path), LAYOUT_FILE), encoding="utf-8") as f:
+        tree = json.load(f)["tree"]
+    roads_file = style_file_name("Автодороги", layer_key(roads))
+    assert tree == [
+        {"group": "Транспорт", "visible": True, "children": [
+            {"name": "Автодороги", "key": layer_key(roads), "style": roads_file, "visible": True},
+        ]},
+    ]
+    assert roads_file in qml_files(str(tmp_path)) and len(qml_files(str(tmp_path))) == 2

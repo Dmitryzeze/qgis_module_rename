@@ -133,3 +133,34 @@ def save_layout(folder, tree):
         os.remove(tmp_path)
         raise
     return path
+
+
+def group_choices(root):
+    """(label, path) of every group under `root` in panel order; a path is a tuple of (name, n) steps, n counting
+    earlier siblings of the same name, so it survives other changes of the tree."""
+    choices = []
+
+    def walk(node, path, depth):
+        seen = {}
+        for child in node.children():
+            if not QgsLayerTree.isGroup(child):
+                continue
+            n = seen.get(child.name(), 0)
+            seen[child.name()] = n + 1
+            step = path + ((child.name(), n),)
+            choices.append(("    " * depth + child.name(), step))
+            walk(child, step, depth + 1)
+
+    walk(root, (), 0)
+    return choices
+
+
+def find_group(root, path):
+    """Group at `path` from group_choices, `root` for an empty path, None if it is gone."""
+    node = root
+    for name, n in path or ():
+        groups = [c for c in node.children() if QgsLayerTree.isGroup(c) and c.name() == name]
+        if n >= len(groups):
+            return None
+        node = groups[n]
+    return node
