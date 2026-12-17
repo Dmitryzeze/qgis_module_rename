@@ -11,11 +11,13 @@ _UUID_SUFFIX = re.compile(r"_[0-9a-f]{8}_[0-9a-f]{4}_[0-9a-f]{4}_[0-9a-f]{4}_[0-
 _BAD_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _KEY_SEPARATORS = re.compile(r'[<>:"/\\|?*()\x00-\x1f]+')
 _UNIQUE_SUFFIX = re.compile(r"_[0-9a-z]*\d[0-9a-z]*$", re.IGNORECASE)
+_LETTER = re.compile(r"[^\W\d_]")
 LAYOUT_FILE = "layer_tree.json"
 
 
 def layer_key(layer):
-    """Sublayer name (layername=), else source file name, else layer id without the uuid QGIS appends to it."""
+    """Sublayer name (layername=), else source file name, else layer id without the uuid QGIS appends to it, or ""
+    if that has no letter (a Cyrillic layer name gives an id of underscores, found in ids of unrelated layers)."""
     parts = QgsProviderRegistry.instance().decodeUri(layer.providerType(), layer.source())
     name = str(parts.get("layerName") or "").strip()
     if name:
@@ -23,7 +25,10 @@ def layer_key(layer):
     for path in (str(parts.get("path") or ""), layer.source().split("|")[0]):
         if path and os.path.isfile(path):
             return os.path.splitext(os.path.basename(path))[0]
-    return _UUID_SUFFIX.sub("", layer.id())
+    key = _UUID_SUFFIX.sub("", layer.id())
+    return key if _LETTER.search(key) else ""
+
+
 def _clean(text):
     return _BAD_CHARS.sub("_", text).strip().rstrip(".").strip()
 

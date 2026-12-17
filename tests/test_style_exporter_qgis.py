@@ -296,3 +296,14 @@ def test_layout_saved_with_groups_order_and_visibility(tmp_path):
         ]},
     ]
     assert sorted(qml_files(str(tmp_path))) == sorted([roads_file, buildings_file])
+
+
+def test_cyrillic_scratch_layer_gets_no_underscore_key(tmp_path):
+    layer = add_layer("Дороги")
+    assert layer.id().startswith("______")
+    assert layer_key(layer) == ""
+    assert layer_key(add_layer("roads")) == "roads"
+    dialog = StyleExporterDialog(get_iface())
+    dialog.set_folder(str(tmp_path))
+    dialog._run()
+    assert "Дороги.qml" in qml_files(str(tmp_path))
