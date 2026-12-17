@@ -144,14 +144,13 @@ class StyleExporterDialog(QDialog):
         self.tree.expandAll()
 
     def _fill_starts(self):
-        """Groups of the project for «начиная с»; the chosen one stays chosen while it exists."""
+        """Groups of the project for «начиная с»; the chosen one stays chosen while it exists, else none is chosen."""
         current = self.start_combo.currentData()
         self.start_combo.clear()
         self.start_combo.addItem("весь проект", "[]")
         for label, path in group_choices(QgsProject.instance().layerTreeRoot()):
             self.start_combo.addItem(label, json.dumps(path, ensure_ascii=False))
-        index = self.start_combo.findData(current) if current else 0
-        self.start_combo.setCurrentIndex(max(index, 0))
+        self.start_combo.setCurrentIndex(self.start_combo.findData(current) if current else 0)
 
     def set_start_group(self, path):
         self._fill_starts()
@@ -254,14 +253,15 @@ class StyleExporterDialog(QDialog):
         saved = {os.path.normcase(path) for path in result.saved}
         styles = {lid: value for lid, value in keys.items() if os.path.normcase(os.path.join(folder, value[0])) in saved}
         lines = ["Сохранено стилей: {} в папку {}".format(len(result.saved), folder)]
-        start = find_group(project.layerTreeRoot(), json.loads(self.start_combo.currentData() or "[]"))
+        start_path = self.start_combo.currentData()
+        start = find_group(project.layerTreeRoot(), json.loads(start_path)) if start_path else None
         if styles and start is not None:
             try:
                 save_layout(folder, layout_tree(start, styles))
             except OSError as e:
                 result.failed.append("{}: {}".format(LAYOUT_FILE, e))
         elif styles:
-            result.failed.append("{}: группа «начиная с» удалена, расположение не сохранено".format(LAYOUT_FILE))
+            result.failed.append("{}: группа «начиная с» не выбрана или перемещена, расположение не сохранено".format(LAYOUT_FILE))
         if same_file:
             lines.append("Пропущены (то же имя файла, что у другого слоя): " + ", ".join(same_file))
         shared = [" / ".join(names) for names in by_key.values() if len(names) > 1]

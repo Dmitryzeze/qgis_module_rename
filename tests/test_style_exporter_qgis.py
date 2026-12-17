@@ -360,3 +360,24 @@ def test_exported_style_has_only_how_the_layer_looks(tmp_path):
     text = open(result.saved[0], encoding="utf-8").read()
     assert "<renderer-v2" in text and 'layerGeometryType' in text
     assert "Украина" not in text and "<aliases" not in text and "<fieldConfiguration" not in text
+
+
+def test_moved_start_group_is_not_replaced_by_whole_project(tmp_path):
+    project = QgsProject.instance()
+    root = project.layerTreeRoot()
+    region = root.addGroup("Регион А")
+    other = root.addGroup("Регион Б")
+    roads = QgsVectorLayer("LineString?field=fclass:string", "Автодороги", "memory")
+    project.addMapLayer(roads, False)
+    region.addGroup("Карта").addLayer(roads)
+    iface = get_iface()
+    dialog = StyleExporterDialog(iface)
+    dialog.set_start_group([["Регион А", 0], ["Карта", 0]])
+    card = region.children()[0]
+    other.addChildNode(card.clone())
+    region.removeChildNode(card)
+    assert dialog.start_combo.currentIndex() == -1
+    dialog.set_folder(str(tmp_path))
+    dialog._run()
+    assert not os.path.exists(os.path.join(str(tmp_path), LAYOUT_FILE))
+    assert LAYOUT_FILE in iface.messageBar().pushMessage.call_args[0][1]
