@@ -347,3 +347,19 @@ def test_layers_named_as_in_source_map(folder, rename):
         assert (roads.name(), buildings.name()) == ("gis_osm_roads_free_1", "gis_osm_buildings_a_free_1")
     assert other.name() == "прочее"
     assert dlg.chosen_style(roads.id()) == os.path.join(str(folder), ROADS_STYLE)
+
+
+def test_whole_source_key_not_taken_from_a_longer_one(tmp_path):
+    one = write_style(tmp_path, "Дороги (roads_1).qml")
+    ten = write_style(tmp_path, "Дороги (roads_10).qml")
+    styles = find_styles(str(tmp_path))
+    assert match_style(["roads_10"], styles, "Другие", 1) == ten
+    assert match_style(["roads_1"], styles, "Другие", 1) == one
+    assert match_style(["roads_10_5924b3ce_4709_49e0_965b_90c2f08803de"], styles, "Другие", 1) == ten
+
+
+def test_raster_style_not_matched_over_vector_one(folder):
+    raster = folder / "Автодороги (gis_osm_roads_free_1_extra).qml"
+    raster.write_text('<qgis layerType="Raster" version="3.34"><pipe/></qgis>', encoding="utf-8")
+    styles = find_styles(str(folder))
+    assert match_style(["gis_osm_roads_free_1_extra"], styles, "Автодороги", 1) == os.path.join(str(folder), ROADS_STYLE)

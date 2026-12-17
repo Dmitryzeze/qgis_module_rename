@@ -76,11 +76,13 @@ def match_style(texts, styles, name="", geometry=None):
         key = style_key(path).casefold()
         if not key or not any(key in t for t in texts):
             continue
+        if is_raster_style(path):
+            continue
         style_geometry = style_geometry_type(path)
         if geometry is not None and style_geometry is not None and style_geometry != geometry:
             continue
-        whole = full_key(path).casefold()
-        score = (len(key), any(whole in t for t in texts), style_layer_name(path).casefold() == name.casefold())
+        whole = re.compile(r"(?<![0-9a-z]){}(?![0-9a-z])".format(re.escape(full_key(path).casefold())))
+        score = (len(key), any(whole.search(t) for t in texts), style_layer_name(path).casefold() == name.casefold())
         if best_score is None or score > best_score:
             best, best_score = path, score
     return best
