@@ -363,3 +363,21 @@ def test_raster_style_not_matched_over_vector_one(folder):
     raster.write_text('<qgis layerType="Raster" version="3.34"><pipe/></qgis>', encoding="utf-8")
     styles = find_styles(str(folder))
     assert match_style(["gis_osm_roads_free_1_extra"], styles, "Автодороги", 1) == os.path.join(str(folder), ROADS_STYLE)
+
+
+def test_rename_while_open_does_not_freeze_automatic_match(tmp_path):
+    forest = write_style(tmp_path, "Леса (gis_osm_landuse_a_free_1).qml", "Polygon")
+    parks = write_style(tmp_path, "Парки (gis_osm_landuse_a_free_1).qml", "Polygon")
+    csv = tmp_path / "gis_osm_landuse_a_free_1.csv"
+    csv.write_text('id;wkt\n1;"POLYGON((0 0,1 0,1 1,0 0))"\n', encoding="utf-8")
+    layer = QgsVectorLayer(csv.as_uri() + "?delimiter=;&wktField=wkt", "Леса", "delimitedtext")
+    assert layer.isValid()
+    QgsProject.instance().addMapLayer(layer)
+    dlg = StyleApplierDialog(get_iface())
+    dlg.rename_check.setChecked(False)
+    dlg.set_folder(str(tmp_path))
+    assert dlg.chosen_style(layer.id()) == forest
+    layer.setName("Парки")
+    dlg.refresh()
+    dlg.refresh()
+    assert dlg.chosen_style(layer.id()) == parks

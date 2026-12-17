@@ -146,11 +146,10 @@ class StyleApplierDialog(QDialog):
         self.tree.expandAll()
 
     def _manual_choices(self):
-        """Layer id -> style chosen in the list where it differs from the automatic match (None: do not apply)."""
+        """Layer id -> style chosen in the list where it differs from the match it was built with (None: do not apply)."""
         project, manual = QgsProject.instance(), {}
         for _, layer_id, combo in self._layer_items:
-            layer = project.mapLayer(layer_id)
-            if layer is not None and combo.currentData() != match_layer_style(layer, self._styles):
+            if project.mapLayer(layer_id) is not None and combo.currentData() != combo.auto_style:
                 manual[layer_id] = combo.currentData()
         return manual
 
@@ -174,7 +173,7 @@ class StyleApplierDialog(QDialog):
         combo.addItem("— не применять —", None)
         for path in self._styles:
             combo.addItem("{} [{}]".format(os.path.basename(path), style_key(path)), path)
-        matched = match_layer_style(layer, self._styles)
+        matched = combo.auto_style = match_layer_style(layer, self._styles)
         if layer.id() in manual and (manual[layer.id()] is None or manual[layer.id()] in self._styles):
             matched = manual[layer.id()]
         if matched is not None:
