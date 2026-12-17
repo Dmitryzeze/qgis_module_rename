@@ -435,3 +435,12 @@ def test_full_style_does_not_carry_fields_and_form_of_source_data(tmp_path):
     assert target.renderer().symbol().width() == 1.7
     assert target.attributeAlias(0) == "Класс"
     assert target.editFormConfig().uiForm() == ""
+
+
+def test_metadata_has_required_fields():
+    import configparser
+
+    meta = configparser.ConfigParser()
+    meta.read(os.path.join(os.path.dirname(style_applier.__file__), "metadata.txt"), encoding="utf-8")
+    for field in ("name", "description", "version", "qgisMinimumVersion", "author", "email", "about"):
+        assert meta["general"].get(field), field
