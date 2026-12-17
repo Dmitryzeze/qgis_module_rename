@@ -383,28 +383,40 @@ def test_rename_while_open_does_not_freeze_automatic_match(tmp_path):
     assert dlg.chosen_style(layer.id()) == parks
 
 
-def test_layout_put_inside_chosen_group_other_top_level_untouched(folder):
+def test_layout_restored_in_every_group_of_chosen_level(folder):
     write_layout(folder, LAYOUT)
-    root = QgsProject.instance().layerTreeRoot()
+    project = QgsProject.instance()
+    root = project.layerTreeRoot()
+
+    def district(country, name):
+        group = country.addGroup(name)
+        layers = []
+        for source, geometry in (("gis_osm_roads_free_1", "LineString"), ("gis_osm_buildings_a_free_1", "Polygon")):
+            layer = QgsVectorLayer(geometry + "?field=fclass:string", source, "memory")
+            project.addMapLayer(layer, False)
+            group.addLayer(layer)
+            layers.append(layer)
+        return layers
+
     relief = add_layer("Рельеф", "Point", "?field=x:string")
-    region = root.addGroup("Регион Б")
-    region.addGroup("Подложка")
-    target = region.addGroup("Карта")
-    roads = add_layer("gis_osm_roads_free_1")
-    buildings = add_layer("gis_osm_buildings_a_free_1", "Polygon")
+    loose = add_layer("gis_osm_roads_free_1")
+    first, second = root.addGroup("Страна А"), root.addGroup("Страна Б")
+    districts = [district(first, "Центральный"), district(first, "Центральный"), district(second, "Центральный")]
     dlg = StyleApplierDialog(get_iface())
     dlg.set_folder(str(folder))
-    dlg.set_target_group([["Регион Б", 0], ["Карта", 0]])
-    assert dlg.target_combo.currentText().strip() == "Карта"
+    dlg.set_target_level(2)
+    assert dlg.target_combo.currentData() == 2
     dlg._check_matched()
     dlg._run()
-    assert {c.name() for c in root.children()} == {"Регион Б", "Рельеф"}
-    assert root.findLayer(relief.id()).parent() == root
-    region = root.findGroup("Регион Б")
-    assert [c.name() for c in region.children()] == ["Подложка", "Карта"]
-    transport, built = region.children()[1].children()
-    assert [c.layerId() for c in transport.children()] == [roads.id()]
-    assert [c.layerId() for c in built.children()[0].children()] == [buildings.id()]
+    assert [c.name() for c in root.children()][-2:] == ["Страна А", "Страна Б"]
+    assert root.findLayer(relief.id()).parent() == root and root.findLayer(loose.id()).parent() == root
+    groups = first.children() + second.children()
+    assert [g.name() for g in groups] == ["Центральный"] * 3
+    for group, (roads, buildings) in zip(groups, districts):
+        transport, built = group.children()
+        assert (transport.name(), built.name()) == ("Транспорт", "Застройка")
+        assert [c.layerId() for c in transport.children()] == [roads.id()]
+        assert [c.layerId() for c in built.children()[0].children()] == [buildings.id()]
 
 
 def test_full_style_does_not_carry_fields_and_form_of_source_data(tmp_path):

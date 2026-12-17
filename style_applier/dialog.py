@@ -20,10 +20,11 @@ from qgis.PyQt.QtWidgets import (
     QVBoxLayout,
 )
 
-from .layout import LAYOUT_FILE, arrange_layers, find_group, group_choices, layout_names, read_layout
+from .layout import LAYOUT_FILE, ancestor_at, arrange_layers, find_group, group_levels, group_path, layout_names, read_layout
 from .styles import apply_styles, find_styles, match_layer_style, style_key, style_layer_name
 
 SETTINGS_FOLDER = "style_applier/folder"
+SETTINGS_LEVEL = "style_applier/level"
 LAYER_COLUMN, STYLE_COLUMN = range(2)
 
 
@@ -72,10 +73,14 @@ class StyleApplierDialog(QDialog):
         self.layout_check.setChecked(True)
         self.target_combo = QComboBox()
         self.target_combo.setToolTip(
-            "Группы и слои исходной карты расставляются внутри этой группы; остальные слои и группы проекта не трогаются"
+            "Группы и порядок исходной карты восстанавливаются внутри каждой группы этого уровня (например, в каждом "
+            "округе) отдельно; всё, что выше, не трогается"
+        )
+        self.target_combo.activated.connect(
+            lambda: QSettings().setValue(SETTINGS_LEVEL, self.target_combo.currentData())
         )
         target_row = QHBoxLayout()
-        target_row.addWidget(QLabel("Расставлять внутри:"))
+        target_row.addWidget(QLabel("Расставлять внутри каждой группы уровня:"))
         target_row.addWidget(self.target_combo, 1)
         self.layout_check.toggled.connect(self.target_combo.setEnabled)
         self.rename_check = QCheckBox("Назвать слои как в исходной карте")
@@ -157,18 +162,20 @@ class StyleApplierDialog(QDialog):
         self.tree.expandAll()
 
     def _fill_targets(self):
-        """Groups of the project for «Расставлять внутри»; the chosen one stays chosen while it exists."""
+        """Levels of the project's groups for «Расставлять внутри»; the chosen one stays chosen while it exists."""
         current = self.target_combo.currentData()
+        if current is None:
+            current = QSettings().value(SETTINGS_LEVEL, 0, type=int)
         self.target_combo.clear()
-        self.target_combo.addItem("весь проект (верхний уровень)", "[]")
-        for label, path in group_choices(QgsProject.instance().layerTreeRoot()):
-            self.target_combo.addItem(label, json.dumps(path, ensure_ascii=False))
-        index = self.target_combo.findData(current) if current else 0
-        self.target_combo.setCurrentIndex(max(index, 0))
+        self.target_combo.addItem("весь проект (верхний уровень)", 0)
+        for depth, names in sorted(group_levels(QgsProject.instance().layerTreeRoot()).items()):
+            shown = ", ".join(dict.fromkeys(names[:4])) + ("…" if len(names) > 4 else "")
+            self.target_combo.addItem("{}: {} ({})".format(depth, shown, len(names)), depth)
+        self.target_combo.setCurrentIndex(max(self.target_combo.findData(current), 0))
 
-    def set_target_group(self, path):
+    def set_target_level(self, depth):
         self._fill_targets()
-        self.target_combo.setCurrentIndex(max(self.target_combo.findData(json.dumps(path, ensure_ascii=False)), 0))
+        self.target_combo.setCurrentIndex(max(self.target_combo.findData(depth), 0))
 
     def _manual_choices(self):
         """Layer id -> style chosen in the list where it differs from the match it was built with (None: do not apply)."""
@@ -257,17 +264,21 @@ class StyleApplierDialog(QDialog):
                 if name and layer.name() != name:
                     layer.setName(name)
                     renamed += 1
-        arranged, lines_missing = 0, False
+        arranged, shallow = 0, []
         if result.applied_pairs and self._layout is not None and self.layout_check.isChecked():
-            placed = {}
+            root, depth = project.layerTreeRoot(), self.target_combo.currentData() or 0
+            by_group = {}
             for layer, path in result.applied_pairs:
+                group = ancestor_at(root, layer.id(), depth)
+                if group is None:
+                    shallow.append(layer.name())
+                    continue
+                placed = by_group.setdefault(json.dumps(group_path(group), ensure_ascii=False), {})
                 placed.setdefault(os.path.basename(path).casefold(), []).append(layer.id())
-            root = project.layerTreeRoot()
-            target = find_group(root, json.loads(self.target_combo.currentData() or "[]"))
-            if target is None:
-                lines_missing = True
-            else:
-                arranged = arrange_layers(root, self._layout, placed, target)
+            for key, placed in by_group.items():
+                group = find_group(root, json.loads(key))
+                if group is not None:
+                    arranged += arrange_layers(root, self._layout, placed, group)
         if renamed or arranged:
             self.refresh()
         if result.applied:
@@ -277,8 +288,8 @@ class StyleApplierDialog(QDialog):
             lines[0] += ", переименовано: {}".format(renamed)
         if arranged:
             lines[0] += ", расставлено по группам: {}".format(arranged)
-        if lines_missing:
-            lines.append("Группа «Расставлять внутри» удалена, слои не расставлены")
+        if shallow:
+            lines.append("Не расставлены (слой выше выбранного уровня групп): " + ", ".join(shallow))
         if result.wrong_geometry:
             lines.append("Пропущены (другой тип геометрии, чем у стиля): " + ", ".join(result.wrong_geometry))
         if no_style:

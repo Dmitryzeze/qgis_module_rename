@@ -112,28 +112,46 @@ def layout_names(tree):
     return names
 
 
-def group_choices(root):
-    """(label, path) of every group under `root` in panel order; a path is a tuple of (name, n) steps, n counting
-    earlier siblings of the same name, so it survives other changes of the tree."""
-    choices = []
+def group_levels(root):
+    """Depth (1 = top-level groups) -> names of the groups at that depth, in panel order."""
+    levels = {}
 
-    def walk(node, path, depth):
-        seen = {}
+    def walk(node, depth):
         for child in node.children():
-            if not QgsLayerTree.isGroup(child):
-                continue
-            n = seen.get(child.name(), 0)
-            seen[child.name()] = n + 1
-            step = path + ((child.name(), n),)
-            choices.append(("    " * depth + child.name(), step))
-            walk(child, step, depth + 1)
+            if QgsLayerTree.isGroup(child):
+                levels.setdefault(depth, []).append(child.name())
+                walk(child, depth + 1)
 
-    walk(root, (), 0)
-    return choices
+    walk(root, 1)
+    return levels
+
+
+def ancestor_at(root, layer_id, depth):
+    """Group at `depth` above the layer (`root` for 0), None if the layer is not that deep or not in the tree."""
+    node = root.findLayer(layer_id)
+    if node is None:
+        return None
+    chain = []
+    parent = node.parent()
+    while parent is not None:
+        chain.append(parent)
+        parent = parent.parent()
+    chain.reverse()
+    return chain[depth] if depth < len(chain) else None
+
+
+def group_path(group):
+    """Steps (name, n) from the root to `group`, n counting earlier siblings of the same name; see find_group."""
+    steps = []
+    while group.parent() is not None:
+        siblings = [c for c in group.parent().children() if QgsLayerTree.isGroup(c) and c.name() == group.name()]
+        steps.append((group.name(), siblings.index(group) if group in siblings else 0))
+        group = group.parent()
+    return list(reversed(steps))
 
 
 def find_group(root, path):
-    """Group at `path` from group_choices, `root` for an empty path, None if it is gone."""
+    """Group at `path` from group_path, `root` for an empty path, None if it is gone."""
     node = root
     for name, n in path or ():
         groups = [c for c in node.children() if QgsLayerTree.isGroup(c) and c.name() == name]
