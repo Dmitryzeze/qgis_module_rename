@@ -381,3 +381,27 @@ def test_rename_while_open_does_not_freeze_automatic_match(tmp_path):
     dlg.refresh()
     dlg.refresh()
     assert dlg.chosen_style(layer.id()) == parks
+
+
+def test_layout_put_inside_chosen_group_other_top_level_untouched(folder):
+    write_layout(folder, LAYOUT)
+    root = QgsProject.instance().layerTreeRoot()
+    relief = add_layer("Рельеф", "Point", "?field=x:string")
+    region = root.addGroup("Регион Б")
+    region.addGroup("Подложка")
+    target = region.addGroup("Карта")
+    roads = add_layer("gis_osm_roads_free_1")
+    buildings = add_layer("gis_osm_buildings_a_free_1", "Polygon")
+    dlg = StyleApplierDialog(get_iface())
+    dlg.set_folder(str(folder))
+    dlg.set_target_group([["Регион Б", 0], ["Карта", 0]])
+    assert dlg.target_combo.currentText().strip() == "Карта"
+    dlg._check_matched()
+    dlg._run()
+    assert {c.name() for c in root.children()} == {"Регион Б", "Рельеф"}
+    assert root.findLayer(relief.id()).parent() == root
+    region = root.findGroup("Регион Б")
+    assert [c.name() for c in region.children()] == ["Подложка", "Карта"]
+    transport, built = region.children()[1].children()
+    assert [c.layerId() for c in transport.children()] == [roads.id()]
+    assert [c.layerId() for c in built.children()[0].children()] == [buildings.id()]

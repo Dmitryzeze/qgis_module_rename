@@ -1,3 +1,4 @@
+import json
 import os
 
 from qgis.core import Qgis, QgsLayerTree, QgsProject, QgsVectorLayer
@@ -19,7 +20,7 @@ from qgis.PyQt.QtWidgets import (
     QVBoxLayout,
 )
 
-from .layout import LAYOUT_FILE, arrange_layers, layout_names, read_layout
+from .layout import LAYOUT_FILE, arrange_layers, find_group, group_choices, layout_names, read_layout
 from .styles import apply_styles, find_styles, match_layer_style, style_key, style_layer_name
 
 SETTINGS_FOLDER = "style_applier/folder"
@@ -69,6 +70,14 @@ class StyleApplierDialog(QDialog):
             "Порядок и группы берутся из файла {} в папке стилей; его сохраняет Style Exporter".format(LAYOUT_FILE)
         )
         self.layout_check.setChecked(True)
+        self.target_combo = QComboBox()
+        self.target_combo.setToolTip(
+            "Группы и слои исходной карты расставляются внутри этой группы; остальные слои и группы проекта не трогаются"
+        )
+        target_row = QHBoxLayout()
+        target_row.addWidget(QLabel("Расставлять внутри:"))
+        target_row.addWidget(self.target_combo, 1)
+        self.layout_check.toggled.connect(self.target_combo.setEnabled)
         self.rename_check = QCheckBox("Назвать слои как в исходной карте")
         self.rename_check.setToolTip(
             "Имя берётся из файла {}, а если его нет — из имени файла стиля до скобок".format(LAYOUT_FILE)
@@ -87,6 +96,7 @@ class StyleApplierDialog(QDialog):
         layout.addLayout(select_row)
         layout.addWidget(self.rename_check)
         layout.addWidget(self.layout_check)
+        layout.addLayout(target_row)
         layout.addWidget(buttons)
 
         project = QgsProject.instance()
@@ -140,10 +150,25 @@ class StyleApplierDialog(QDialog):
                     "" if self._layout is None else " Порядок слоёв и группы исходной карты найдены.",
                 )
             )
+        self._fill_targets()
         self.tree.clear()
         self._layer_items = []
         self._add_children(self.tree.invisibleRootItem(), QgsProject.instance().layerTreeRoot(), checked, manual)
         self.tree.expandAll()
+
+    def _fill_targets(self):
+        """Groups of the project for «Расставлять внутри»; the chosen one stays chosen while it exists."""
+        current = self.target_combo.currentData()
+        self.target_combo.clear()
+        self.target_combo.addItem("весь проект (верхний уровень)", "[]")
+        for label, path in group_choices(QgsProject.instance().layerTreeRoot()):
+            self.target_combo.addItem(label, json.dumps(path, ensure_ascii=False))
+        index = self.target_combo.findData(current) if current else 0
+        self.target_combo.setCurrentIndex(max(index, 0))
+
+    def set_target_group(self, path):
+        self._fill_targets()
+        self.target_combo.setCurrentIndex(max(self.target_combo.findData(json.dumps(path, ensure_ascii=False)), 0))
 
     def _manual_choices(self):
         """Layer id -> style chosen in the list where it differs from the match it was built with (None: do not apply)."""
@@ -232,12 +257,17 @@ class StyleApplierDialog(QDialog):
                 if name and layer.name() != name:
                     layer.setName(name)
                     renamed += 1
-        arranged = 0
+        arranged, lines_missing = 0, False
         if result.applied_pairs and self._layout is not None and self.layout_check.isChecked():
             placed = {}
             for layer, path in result.applied_pairs:
                 placed.setdefault(os.path.basename(path).casefold(), []).append(layer.id())
-            arranged = arrange_layers(project.layerTreeRoot(), self._layout, placed)
+            root = project.layerTreeRoot()
+            target = find_group(root, json.loads(self.target_combo.currentData() or "[]"))
+            if target is None:
+                lines_missing = True
+            else:
+                arranged = arrange_layers(root, self._layout, placed, target)
         if renamed or arranged:
             self.refresh()
         if result.applied:
@@ -247,6 +277,8 @@ class StyleApplierDialog(QDialog):
             lines[0] += ", переименовано: {}".format(renamed)
         if arranged:
             lines[0] += ", расставлено по группам: {}".format(arranged)
+        if lines_missing:
+            lines.append("Группа «Расставлять внутри» удалена, слои не расставлены")
         if result.wrong_geometry:
             lines.append("Пропущены (другой тип геометрии, чем у стиля): " + ", ".join(result.wrong_geometry))
         if no_style:

@@ -46,12 +46,13 @@ def _set_visible(node, entry):
         node.setItemVisibilityChecked(entry["visible"])
 
 
-def arrange_layers(root, tree, placed):
+def arrange_layers(root, tree, placed, parent=None):
     """Moves layers into the groups and order of `tree`. `placed` maps a style file name (casefolded) to the ids
     of layers that got that style. Missing groups are created, groups without such layers are left alone, other
-    layers stay below the arranged ones. Returns the number of layers moved into place."""
+    layers stay below the arranged ones. Everything is put inside the group `parent` (default: `root`), so other
+    top-level groups and layers of the project are left where they are. Returns the number of layers moved into place."""
     done = []
-    _arrange(root, root, tree, placed, done)
+    _arrange(root, parent if parent is not None else root, tree, placed, done)
     return len(done)
 
 
@@ -109,3 +110,34 @@ def layout_names(tree):
         elif isinstance(entry.get("name"), str) and entry["name"].strip():
             names.setdefault(str(entry.get("style") or "").casefold(), entry["name"])
     return names
+
+
+def group_choices(root):
+    """(label, path) of every group under `root` in panel order; a path is a tuple of (name, n) steps, n counting
+    earlier siblings of the same name, so it survives other changes of the tree."""
+    choices = []
+
+    def walk(node, path, depth):
+        seen = {}
+        for child in node.children():
+            if not QgsLayerTree.isGroup(child):
+                continue
+            n = seen.get(child.name(), 0)
+            seen[child.name()] = n + 1
+            step = path + ((child.name(), n),)
+            choices.append(("    " * depth + child.name(), step))
+            walk(child, step, depth + 1)
+
+    walk(root, (), 0)
+    return choices
+
+
+def find_group(root, path):
+    """Group at `path` from group_choices, `root` for an empty path, None if it is gone."""
+    node = root
+    for name, n in path or ():
+        groups = [c for c in node.children() if QgsLayerTree.isGroup(c) and c.name() == name]
+        if n >= len(groups):
+            return None
+        node = groups[n]
+    return node
