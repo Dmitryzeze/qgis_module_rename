@@ -247,7 +247,7 @@ def test_incomplete_style_does_not_replace_existing(tmp_path):
         def name(self):
             return "Дороги"
 
-        def saveNamedStyle(self, path):
+        def saveNamedStyle(self, path, categories=None):
             with open(path, "w", encoding="utf-8") as f:
                 f.write("<qgis><renderer-v2")
             return "", True
@@ -346,3 +346,17 @@ def test_layout_saved_from_chosen_group(tmp_path):
         ]},
     ]
     assert roads_file in qml_files(str(tmp_path)) and len(qml_files(str(tmp_path))) == 2
+
+
+def test_exported_style_has_only_how_the_layer_looks(tmp_path):
+    layer = QgsVectorLayer("LineString?field=fclass:string", "Автодороги", "memory")
+    layer.setFieldAlias(0, "Класс")
+    form = layer.editFormConfig()
+    form.setUiForm("O:/Украина/форма.ui")
+    layer.setEditFormConfig(form)
+    QgsProject.instance().addMapLayer(layer)
+    result = export_styles([(layer, "Автодороги (roads).qml")], str(tmp_path))
+    assert len(result.saved) == 1
+    text = open(result.saved[0], encoding="utf-8").read()
+    assert "<renderer-v2" in text and 'layerGeometryType' in text
+    assert "Украина" not in text and "<aliases" not in text and "<fieldConfiguration" not in text

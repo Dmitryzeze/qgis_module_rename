@@ -1,11 +1,13 @@
 import json
+import operator
 import os
 import re
 import shutil
 import tempfile
 import xml.etree.ElementTree as ET
+from functools import reduce
 
-from qgis.core import QgsLayerTree, QgsProviderRegistry
+from qgis.core import QgsLayerTree, QgsMapLayer, QgsProviderRegistry
 
 _UUID_SUFFIX = re.compile(r"_[0-9a-f]{8}_[0-9a-f]{4}_[0-9a-f]{4}_[0-9a-f]{4}_[0-9a-f]{12}$", re.IGNORECASE)
 _BAD_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
@@ -83,13 +85,23 @@ def _replace_file(src, path):
         raise
 
 
+# Only how the layer looks; fields, forms, actions and relations belong to the source data (a form file path,
+# aliases of this extract) and would be carried to layers of another territory.
+VISUAL_CATEGORIES = ("Symbology", "Symbology3D", "Labeling", "Diagrams", "Rendering", "Legend")
+
+
+def visual_categories():
+    flags = [getattr(QgsMapLayer.StyleCategory, name, None) for name in VISUAL_CATEGORIES]
+    return reduce(operator.or_, [flag for flag in flags if flag is not None])
+
+
 def _save_style(layer, path):
     """saveNamedStyle cuts some providers' paths at '|' or '?'; saving into a fresh temporary folder and moving
     the file keeps it exactly at `path`."""
     tmp_dir = tempfile.mkdtemp()
     try:
         tmp_path = os.path.join(tmp_dir, "style.qml")
-        message, ok = layer.saveNamedStyle(tmp_path)
+        message, ok = layer.saveNamedStyle(tmp_path, visual_categories())
         if not ok:
             return message, False
         if not os.path.isfile(tmp_path):
