@@ -372,3 +372,40 @@ def test_cyrillic_layer_names_matched_by_source_file(tmp_path):
     dlg._run()
     assert (roads.name(), rivers.name()) == ("Автодороги", "Реки")
     project.clear()
+
+
+def test_auto_fill_keeps_shorter_rule_when_longer_rule_names_the_other_layer(project):
+    project, layers = project
+    group = project.layerTreeRoot().addGroup("Новая")
+    covered, uncovered = QgsVectorLayer("Point", "roads_free_x", "memory"), QgsVectorLayer("Point", "roads_free", "memory")
+    for layer in (covered, uncovered):
+        project.addMapLayer(layer, False)
+        group.addLayer(layer)
+    dlg = LayerRenamerDialog(get_iface())
+    dlg.set_group_checked(["Новая"])
+    dlg._add_row("roads_free_x", "Дороги X")
+    dlg._add_layers_from_groups()
+    assert dlg._mapping() == {"roads_free_x": "Дороги X", "roads_free": "roads_free"}
+    dlg._run()
+    assert (covered.name(), uncovered.name()) == ("Дороги X", "roads_free")
+
+
+def test_source_name_of_zipped_shapefile(tmp_path):
+    import zipfile
+
+    from qgis.core import QgsVectorFileWriter
+
+    from layer_renamer.renamer import source_name
+
+    memory = QgsVectorLayer("LineString?crs=EPSG:4326", "x", "memory")
+    shp = str(tmp_path / "gis_osm_roads_free_1.shp")
+    options = QgsVectorFileWriter.SaveVectorOptions()
+    options.driverName = "ESRI Shapefile"
+    QgsVectorFileWriter.writeAsVectorFormatV3(memory, shp, QgsProject.instance().transformContext(), options)
+    archive = tmp_path / "osm.zip"
+    with zipfile.ZipFile(archive, "w") as z:
+        for part in tmp_path.glob("gis_osm_roads_free_1.*"):
+            z.write(part, part.name)
+    layer = QgsVectorLayer("/vsizip/{}/gis_osm_roads_free_1.shp".format(archive.as_posix()), "Дороги", "ogr")
+    assert layer.isValid()
+    assert source_name(layer) == "gis_osm_roads_free_1"

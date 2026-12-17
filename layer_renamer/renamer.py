@@ -50,6 +50,9 @@ def source_name(layer):
     name = str(parts.get("layerName") or "").strip()
     if name:
         return name
+    suffix = str(parts.get("vsiSuffix") or "").rstrip("/")
+    if os.path.splitext(suffix)[1]:
+        return os.path.splitext(os.path.basename(suffix))[0]
     for path in (str(parts.get("path") or ""), layer.source().split("|")[0]):
         if path and os.path.isfile(path):
             return os.path.splitext(os.path.basename(path))[0]
