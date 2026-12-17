@@ -307,3 +307,17 @@ def test_cyrillic_scratch_layer_gets_no_underscore_key(tmp_path):
     dialog.set_folder(str(tmp_path))
     dialog._run()
     assert "Дороги.qml" in qml_files(str(tmp_path))
+
+
+def test_source_change_while_open_exports_new_key(tmp_path):
+    layer = csv_layer(tmp_path / "old_roads.csv", "Дороги")
+    new_source = csv_layer(tmp_path / "new_roads.csv", "x").source()
+    QgsProject.instance().addMapLayer(layer)
+    dialog = StyleExporterDialog(get_iface())
+    dialog.disconnect_project()
+    layer.setDataSource(new_source, "Дороги", "delimitedtext")
+    out = tmp_path / "styles"
+    out.mkdir()
+    dialog.set_folder(str(out))
+    dialog._run()
+    assert qml_files(str(out)) == ["Дороги (new_roads).qml"]

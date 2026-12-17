@@ -187,15 +187,16 @@ class StyleExporterDialog(QDialog):
             layer = project.mapLayer(layer_id)
             if layer is None:
                 continue
-            file_name = style_file_name(layer.name(), edit.text())
+            key = layer_key(layer) if edit.text() == edit.default_key else edit.text()
+            file_name = style_file_name(layer.name(), key)
             if file_name.casefold() in taken:
                 same_file.append(layer.name())
                 continue
             taken.add(file_name.casefold())
             pairs.append((layer, file_name))
-            keys[layer_id] = file_name, edit.text()
-            if applier_key(edit.text()):
-                by_key.setdefault(applier_key(edit.text()).casefold(), []).append(layer.name())
+            keys[layer_id] = file_name, key
+            if applier_key(key):
+                by_key.setdefault(applier_key(key).casefold(), []).append(layer.name())
         if not pairs:
             QMessageBox.warning(self, self.windowTitle(), "Отметьте слои, стили которых нужно выгрузить.")
             return
