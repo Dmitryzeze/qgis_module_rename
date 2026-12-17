@@ -64,6 +64,7 @@ def build_mapping(pairs):
 
 def save_mapping(path, mapping):
     """Writes the JSON Layer Renamer loads; a temporary file first, so a failed write keeps an existing file."""
+    path = os.path.realpath(path)
     fd, tmp_path = tempfile.mkstemp(suffix=".json", dir=os.path.dirname(os.path.abspath(path)))
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
