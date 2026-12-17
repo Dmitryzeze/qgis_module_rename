@@ -409,3 +409,20 @@ def test_source_name_of_zipped_shapefile(tmp_path):
     layer = QgsVectorLayer("/vsizip/{}/gis_osm_roads_free_1.shp".format(archive.as_posix()), "Дороги", "ogr")
     assert layer.isValid()
     assert source_name(layer) == "gis_osm_roads_free_1"
+
+
+def test_auto_fill_ignores_blank_rows_when_protecting_rules(project):
+    project, layers = project
+    group = project.layerTreeRoot().addGroup("Новая")
+    covered, uncovered = QgsVectorLayer("Point", "roads_free_x", "memory"), QgsVectorLayer("Point", "roads_free", "memory")
+    for layer in (covered, uncovered):
+        project.addMapLayer(layer, False)
+        group.addLayer(layer)
+    dlg = LayerRenamerDialog(get_iface())
+    dlg.set_group_checked(["Новая"])
+    dlg._add_row("roads_free_x", "")
+    dlg._add_row("free_x", "Дороги")
+    dlg._add_layers_from_groups()
+    assert dlg._mapping() == {"roads_free_x": "", "free_x": "Дороги"}
+    dlg._run()
+    assert (covered.name(), uncovered.name()) == ("Дороги", "roads_free")

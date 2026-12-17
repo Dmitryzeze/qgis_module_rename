@@ -271,10 +271,12 @@ class LayerRenamerDialog(QDialog):
         if not groups:
             QMessageBox.warning(self, self.windowTitle(), "Отметьте хотя бы одну группу слоёв.")
             return
-        keys = [key.casefold() for key in self._mapping()]
+        mapping = self._mapping()
+        keys = [key.casefold() for key in mapping]
+        active = [key.casefold() for key, name in mapping.items() if name.strip()]
         covered = []
         for layer in QgsProject.instance().mapLayers().values():
-            longest = max((len(key) for key in keys if key_matches(key, layer)), default=0)
+            longest = max((len(key) for key in active if key_matches(key, layer)), default=0)
             if longest:
                 covered.append((layer, longest))
         patterns = {}
