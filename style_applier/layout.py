@@ -95,3 +95,17 @@ def _arrange(root, parent, entries, placed, done):
             _set_visible(node, entry)
             done.append(layer_id)
             index += 1
+
+
+def layout_names(tree):
+    """Style file name (casefolded) -> layer name it was saved from, the first one in `tree`."""
+    names = {}
+    for entry in tree or []:
+        if not isinstance(entry, dict):
+            continue
+        if "group" in entry:
+            for style, name in layout_names(_children(entry)).items():
+                names.setdefault(style, name)
+        elif isinstance(entry.get("name"), str) and entry["name"].strip():
+            names.setdefault(str(entry.get("style") or "").casefold(), entry["name"])
+    return names

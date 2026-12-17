@@ -19,8 +19,8 @@ from qgis.PyQt.QtWidgets import (
     QVBoxLayout,
 )
 
-from .layout import LAYOUT_FILE, arrange_layers, read_layout
-from .styles import apply_styles, find_styles, match_layer_style, style_key
+from .layout import LAYOUT_FILE, arrange_layers, layout_names, read_layout
+from .styles import apply_styles, find_styles, match_layer_style, style_key, style_layer_name
 
 SETTINGS_FOLDER = "style_applier/folder"
 LAYER_COLUMN, STYLE_COLUMN = range(2)
@@ -69,6 +69,11 @@ class StyleApplierDialog(QDialog):
             "Порядок и группы берутся из файла {} в папке стилей; его сохраняет Style Exporter".format(LAYOUT_FILE)
         )
         self.layout_check.setChecked(True)
+        self.rename_check = QCheckBox("Назвать слои как в исходной карте")
+        self.rename_check.setToolTip(
+            "Имя берётся из файла {}, а если его нет — из имени файла стиля до скобок".format(LAYOUT_FILE)
+        )
+        self.rename_check.setChecked(True)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         apply_btn = buttons.addButton("Применить", QDialogButtonBox.ButtonRole.ApplyRole)
@@ -80,6 +85,7 @@ class StyleApplierDialog(QDialog):
         layout.addWidget(self.info_label)
         layout.addWidget(self.tree, 1)
         layout.addLayout(select_row)
+        layout.addWidget(self.rename_check)
         layout.addWidget(self.layout_check)
         layout.addWidget(buttons)
 
@@ -219,16 +225,27 @@ class StyleApplierDialog(QDialog):
             QMessageBox.warning(self, self.windowTitle(), "Отметьте слои, для которых выбран стиль.")
             return
         result = apply_styles(pairs)
+        renamed = 0
+        if self.rename_check.isChecked():
+            names = layout_names(self._layout)
+            for layer, path in result.applied_pairs:
+                name = names.get(os.path.basename(path).casefold()) or style_layer_name(path)
+                if name and layer.name() != name:
+                    layer.setName(name)
+                    renamed += 1
         arranged = 0
         if result.applied_pairs and self._layout is not None and self.layout_check.isChecked():
             placed = {}
             for layer, path in result.applied_pairs:
                 placed.setdefault(os.path.basename(path).casefold(), []).append(layer.id())
             arranged = arrange_layers(project.layerTreeRoot(), self._layout, placed)
+        if renamed or arranged:
             self.refresh()
         if result.applied:
             project.setDirty(True)
         lines = ["Стиль применён к слоям: {}".format(len(result.applied))]
+        if renamed:
+            lines[0] += ", переименовано: {}".format(renamed)
         if arranged:
             lines[0] += ", расставлено по группам: {}".format(arranged)
         if result.wrong_geometry:

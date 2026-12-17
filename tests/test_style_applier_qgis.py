@@ -308,7 +308,7 @@ def test_layout_puts_layers_into_groups(folder, arrange):
     dlg._run()
     root = QgsProject.instance().layerTreeRoot()
     if not arrange:
-        assert [c.name() for c in root.children()] == ["gis_osm_roads_free_1", "gis_osm_buildings_a_free_1", "прочее"]
+        assert [c.layerId() for c in root.children()] == [roads.id(), buildings.id(), other.id()]
         return
     transport, built, rest = root.children()
     assert (transport.name(), transport.itemVisibilityChecked()) == ("Транспорт", False)
@@ -327,4 +327,23 @@ def test_without_layout_file_nothing_moves(folder):
     assert not dlg.layout_check.isEnabled()
     dlg._check_matched()
     dlg._run()
-    assert [c.name() for c in QgsProject.instance().layerTreeRoot().children()] == ["gis_osm_roads_free_1"]
+    assert [c.name() for c in QgsProject.instance().layerTreeRoot().children()] == ["Автодороги"]
+
+
+@pytest.mark.parametrize("rename", [True, False])
+def test_layers_named_as_in_source_map(folder, rename):
+    write_layout(folder, [{"name": "Дороги: главные", "style": ROADS_STYLE}])
+    roads = add_layer("gis_osm_roads_free_1")
+    buildings = add_layer("gis_osm_buildings_a_free_1", "Polygon")
+    other = add_layer("прочее", "Point", "?field=x:string")
+    dlg = StyleApplierDialog(get_iface())
+    dlg.set_folder(str(folder))
+    dlg.rename_check.setChecked(rename)
+    dlg._check_matched()
+    dlg._run()
+    if rename:
+        assert (roads.name(), buildings.name()) == ("Дороги: главные", "Здания")
+    else:
+        assert (roads.name(), buildings.name()) == ("gis_osm_roads_free_1", "gis_osm_buildings_a_free_1")
+    assert other.name() == "прочее"
+    assert dlg.chosen_style(roads.id()) == os.path.join(str(folder), ROADS_STYLE)
