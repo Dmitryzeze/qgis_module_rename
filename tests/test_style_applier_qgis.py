@@ -405,3 +405,21 @@ def test_layout_put_inside_chosen_group_other_top_level_untouched(folder):
     transport, built = region.children()[1].children()
     assert [c.layerId() for c in transport.children()] == [roads.id()]
     assert [c.layerId() for c in built.children()[0].children()] == [buildings.id()]
+
+
+def test_full_style_does_not_carry_fields_and_form_of_source_data(tmp_path):
+    source = add_layer("Исходный")
+    source.setFieldAlias(0, "Класс исходной карты")
+    form = source.editFormConfig()
+    form.setUiForm("O:/Украина/форма.ui")
+    source.setEditFormConfig(form)
+    source.renderer().symbol().setWidth(1.7)
+    path = str(tmp_path / "Автодороги (gis_osm_roads_free_1).qml")
+    assert source.saveNamedStyle(path)[1]
+    target = add_layer("gis_osm_roads_free_1")
+    target.setFieldAlias(0, "Класс")
+    result = apply_styles([(target, path)])
+    assert result.applied == [target.name()]
+    assert target.renderer().symbol().width() == 1.7
+    assert target.attributeAlias(0) == "Класс"
+    assert target.editFormConfig().uiForm() == ""

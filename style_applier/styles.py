@@ -145,15 +145,28 @@ def _import_style_file(layer, path):
     parsed = doc.setContent(content)  # (ok, message, line, column) tuple in PyQt
     if not (parsed[0] if isinstance(parsed, tuple) else parsed):
         return False, "файл стиля повреждён"
-    return layer.importNamedStyle(doc, _style_categories(doc))
+    categories = _style_categories(doc)
+    if not categories:
+        return False, "в файле нет оформления слоя"
+    return layer.importNamedStyle(doc, categories)
+
+
+# Only how the layer looks: fields, forms, actions, relations and the like belong to the source data and project
+# (a form file path, aliases of another extract) and are left as they are in the target layer.
+VISUAL_CATEGORIES = ("Symbology", "Symbology3D", "Labeling", "Diagrams", "Rendering", "Legend")
 
 
 def _style_categories(doc):
-    """Categories saved in the file (styleCategories="Symbology|Labeling"), so parts missing from it are left alone."""
-    names = doc.documentElement().attribute("styleCategories").split("|")
-    flags = [getattr(QgsMapLayer.StyleCategory, name, None) for name in names if name]
-    flags = [flag for flag in flags if flag is not None]
-    return reduce(operator.or_, flags) if flags else QgsMapLayer.StyleCategory.AllStyleCategories
+    """Visual categories saved in the file (styleCategories="Symbology|Labeling|Fields" -> Symbology|Labeling),
+    so parts missing from it are left alone; 0 if the file has none of them."""
+    names = [n for n in doc.documentElement().attribute("styleCategories").split("|") if n] or ["AllStyleCategories"]
+    saved = 0
+    for name in names:
+        flag = getattr(QgsMapLayer.StyleCategory, name, None)
+        saved |= _enum_int(flag) if flag is not None else 0
+    flags = [getattr(QgsMapLayer.StyleCategory, name, None) for name in VISUAL_CATEGORIES]
+    flags = [flag for flag in flags if flag is not None and saved & _enum_int(flag)]
+    return reduce(operator.or_, flags) if flags else 0
 
 
 class ApplyResult:
