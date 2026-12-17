@@ -17,7 +17,7 @@ from qgis.PyQt.QtWidgets import (
     QVBoxLayout,
 )
 
-from .export import applier_key, export_styles, layer_key, style_file_name
+from .export import LAYOUT_FILE, applier_key, export_styles, layer_key, layout_tree, save_layout, style_file_name
 
 SETTINGS_FOLDER = "style_exporter/folder"
 APPLIER_FOLDER = "style_applier/folder"
@@ -180,7 +180,7 @@ class StyleExporterDialog(QDialog):
             QMessageBox.warning(self, self.windowTitle(), "Укажите папку для стилей.")
             return
         project = QgsProject.instance()
-        pairs, taken, same_file, by_key = [], set(), [], {}
+        pairs, taken, same_file, by_key, keys = [], set(), [], {}, {}
         for item, layer_id, edit in self._layer_items:
             if item.checkState(LAYER_COLUMN) != Qt.CheckState.Checked:
                 continue
@@ -193,6 +193,7 @@ class StyleExporterDialog(QDialog):
                 continue
             taken.add(file_name.casefold())
             pairs.append((layer, file_name))
+            keys[layer_id] = file_name, edit.text()
             if applier_key(edit.text()):
                 by_key.setdefault(applier_key(edit.text()).casefold(), []).append(layer.name())
         if not pairs:
@@ -212,7 +213,14 @@ class StyleExporterDialog(QDialog):
             if answer != QMessageBox.StandardButton.Yes:
                 return
         result = export_styles(pairs, folder)
+        saved = {os.path.normcase(path) for path in result.saved}
+        styles = {lid: value for lid, value in keys.items() if os.path.normcase(os.path.join(folder, value[0])) in saved}
         lines = ["Сохранено стилей: {} в папку {}".format(len(result.saved), folder)]
+        if styles:
+            try:
+                save_layout(folder, layout_tree(project.layerTreeRoot(), styles))
+            except OSError as e:
+                result.failed.append("{}: {}".format(LAYOUT_FILE, e))
         if same_file:
             lines.append("Пропущены (то же имя файла, что у другого слоя): " + ", ".join(same_file))
         shared = [" / ".join(names) for names in by_key.values() if len(names) > 1]

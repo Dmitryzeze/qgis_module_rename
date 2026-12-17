@@ -1,4 +1,5 @@
 """Run with the Python interpreter shipped with QGIS (QT_QPA_PLATFORM=offscreen works)."""
+import json
 import os
 import sys
 
@@ -17,7 +18,7 @@ start_app()
 
 import style_exporter  # noqa: E402
 from style_exporter.dialog import APPLIER_FOLDER, SETTINGS_FOLDER, StyleExporterDialog  # noqa: E402
-from style_exporter.export import applier_key, export_styles, layer_key, style_file_name  # noqa: E402
+from style_exporter.export import LAYOUT_FILE, applier_key, export_styles, layer_key, style_file_name  # noqa: E402
 
 
 def add_layer(name, geometry="LineString"):
@@ -28,6 +29,10 @@ def add_layer(name, geometry="LineString"):
         layer.setRenderer(QgsRuleBasedRenderer(root))
     QgsProject.instance().addMapLayer(layer)
     return layer
+
+
+def qml_files(folder):
+    return [f for f in os.listdir(folder) if f.endswith(".qml")]
 
 
 class FakeLayer:
@@ -97,7 +102,7 @@ def test_dialog_exports_checked_layers_only(tmp_path):
     dlg.set_folder(str(tmp_path / "styles"))
     dlg.set_layer_checked(water.id(), False)
     dlg._run()
-    assert os.listdir(str(tmp_path / "styles")) == ["gis_osm_roads_free_1 (gis_osm_roads_free_1).qml"]
+    assert qml_files(str(tmp_path / "styles")) == ["gis_osm_roads_free_1 (gis_osm_roads_free_1).qml"]
 
 
 def test_refresh_keeps_checks_and_edited_keys():
@@ -130,7 +135,7 @@ def test_same_file_name_exported_once(tmp_path):
     dlg = StyleExporterDialog(get_iface())
     dlg.set_folder(str(tmp_path))
     dlg._run()
-    assert os.listdir(str(tmp_path)) == ["roads (roads).qml"]
+    assert qml_files(str(tmp_path)) == ["roads (roads).qml"]
     assert first.id() != second.id()
 
 
@@ -185,7 +190,7 @@ def test_layer_added_while_open_is_listed_and_checked(tmp_path):
     second_id = second.id()
     dialog.set_folder(str(tmp_path))
     dialog._run()
-    assert os.listdir(str(tmp_path)) == [style_file_name("Второй", layer_key(second))]
+    assert qml_files(str(tmp_path)) == [style_file_name("Второй", layer_key(second))]
     QgsProject.instance().removeMapLayer(second_id)
     assert dialog.key(second_id) is None
     dialog.disconnect_project()
@@ -204,7 +209,7 @@ def test_csv_layer_key_is_file_name(tmp_path):
     out.mkdir()
     result = export_styles([(layer, style_file_name(layer.name(), layer_key(layer)))], str(out))
     assert not result.failed
-    assert os.listdir(str(out)) == ["Населённые пункты (gis_osm_places_free_1).qml"]
+    assert qml_files(str(out)) == ["Населённые пункты (gis_osm_places_free_1).qml"]
 
 
 def test_default_key_follows_source_change(tmp_path):
@@ -234,7 +239,7 @@ def test_failed_overwrite_keeps_existing_style(tmp_path, monkeypatch):
     result = export_styles([(layer, target.name)], str(tmp_path))
     assert result.failed and not result.saved
     assert target.read_text(encoding="utf-8") == "old"
-    assert os.listdir(str(tmp_path)) == [target.name]
+    assert qml_files(str(tmp_path)) == [target.name]
 
 
 def test_incomplete_style_does_not_replace_existing(tmp_path):
@@ -252,3 +257,42 @@ def test_incomplete_style_does_not_replace_existing(tmp_path):
     result = export_styles([(TruncatingLayer(), target.name)], str(tmp_path))
     assert result.failed and not result.saved
     assert target.read_text(encoding="utf-8") == "old"
+
+
+def test_layout_saved_with_groups_order_and_visibility(tmp_path):
+    project = QgsProject.instance()
+    root = project.layerTreeRoot()
+
+    def grouped(group, name, geometry):
+        layer = QgsVectorLayer(geometry + "?field=fclass:string", name, "memory")
+        project.addMapLayer(layer, False)
+        group.addLayer(layer)
+        return layer
+
+    transport = root.addGroup("Транспорт")
+    transport.setItemVisibilityChecked(False)
+    roads = grouped(transport, "Автодороги", "LineString")
+    built = root.addGroup("Застройка")
+    houses = built.addGroup("Здания")
+    buildings = grouped(houses, "Здания", "Polygon")
+    root.findLayer(buildings.id()).setItemVisibilityChecked(False)
+    skipped = grouped(built.addGroup("Пропущенная"), "Пропущенный", "Point")
+    dialog = StyleExporterDialog(get_iface())
+    dialog.set_layer_checked(skipped.id(), False)
+    dialog.set_folder(str(tmp_path))
+    dialog._run()
+    with open(os.path.join(str(tmp_path), LAYOUT_FILE), encoding="utf-8") as f:
+        tree = json.load(f)["tree"]
+    roads_file = style_file_name("Автодороги", layer_key(roads))
+    buildings_file = style_file_name("Здания", layer_key(buildings))
+    assert tree == [
+        {"group": "Транспорт", "visible": False, "children": [
+            {"name": "Автодороги", "key": layer_key(roads), "style": roads_file, "visible": True},
+        ]},
+        {"group": "Застройка", "visible": True, "children": [
+            {"group": "Здания", "visible": True, "children": [
+                {"name": "Здания", "key": layer_key(buildings), "style": buildings_file, "visible": False},
+            ]},
+        ]},
+    ]
+    assert sorted(qml_files(str(tmp_path))) == sorted([roads_file, buildings_file])

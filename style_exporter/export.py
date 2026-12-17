@@ -1,15 +1,17 @@
+import json
 import os
 import re
 import shutil
 import tempfile
 import xml.etree.ElementTree as ET
 
-from qgis.core import QgsProviderRegistry
+from qgis.core import QgsLayerTree, QgsProviderRegistry
 
 _UUID_SUFFIX = re.compile(r"_[0-9a-f]{8}_[0-9a-f]{4}_[0-9a-f]{4}_[0-9a-f]{4}_[0-9a-f]{12}$", re.IGNORECASE)
 _BAD_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _KEY_SEPARATORS = re.compile(r'[<>:"/\\|?*()\x00-\x1f]+')
-_NUMBER_SUFFIX = re.compile(r"_\d+$")
+_UNIQUE_SUFFIX = re.compile(r"_[0-9a-z]*\d[0-9a-z]*$", re.IGNORECASE)
+LAYOUT_FILE = "layer_tree.json"
 
 
 def layer_key(layer):
@@ -34,9 +36,9 @@ def file_key(key):
 
 
 def applier_key(key):
-    """The part of the key Style Applier looks up: 'gis_osm_roads_free_1' -> 'gis_osm_roads_free'."""
+    """The part of the key Style Applier looks up: 'gis_osm_roads_free_1' or 'gis_osm_roads_free_3d648gd' -> 'gis_osm_roads_free'."""
     key = file_key(key)
-    return _NUMBER_SUFFIX.sub("", key) or key
+    return _UNIQUE_SUFFIX.sub("", key) or key
 
 
 def style_file_name(layer_name, key):
@@ -97,3 +99,32 @@ def _save_style(layer, path):
         return str(e), False
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def layout_tree(node, styles):
+    """Groups and layers under `node` in layer panel order, for Style Applier to put layers back in place.
+    `styles` maps a layer id to (style file name, key); other layers and groups without such layers are left out."""
+    entries = []
+    for child in node.children():
+        if QgsLayerTree.isGroup(child):
+            children = layout_tree(child, styles)
+            if children:
+                entries.append({"group": child.name(), "visible": child.itemVisibilityChecked(), "children": children})
+        elif QgsLayerTree.isLayer(child) and child.layerId() in styles:
+            file_name, key = styles[child.layerId()]
+            entries.append({"name": child.name(), "key": key, "style": file_name, "visible": child.itemVisibilityChecked()})
+    return entries
+
+
+def save_layout(folder, tree):
+    """Writes LAYOUT_FILE into `folder`; a temporary file first, so a failed write keeps an existing file."""
+    path = os.path.join(folder, LAYOUT_FILE)
+    fd, tmp_path = tempfile.mkstemp(suffix=".json", dir=folder)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump({"version": 1, "tree": tree}, f, ensure_ascii=False, indent=2)
+        os.replace(tmp_path, path)
+    except BaseException:
+        os.remove(tmp_path)
+        raise
+    return path
