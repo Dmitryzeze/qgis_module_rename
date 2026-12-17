@@ -272,15 +272,17 @@ class LayerRenamerDialog(QDialog):
             QMessageBox.warning(self, self.windowTitle(), "Отметьте хотя бы одну группу слоёв.")
             return
         keys = [key.casefold() for key in self._mapping()]
-        covered = [
-            layer for layer in QgsProject.instance().mapLayers().values() if any(key_matches(key, layer) for key in keys)
-        ]
+        covered = []
+        for layer in QgsProject.instance().mapLayers().values():
+            longest = max((len(key) for key in keys if key_matches(key, layer)), default=0)
+            if longest:
+                covered.append((layer, longest))
         patterns = {}
         for layer in layers_in_groups(groups):
             if not any(key_matches(key, layer) for key in keys):
                 pattern = layer_pattern(layer)
-                # A pattern that also matches a layer covered by an existing rule could take over that layer.
-                if not any(key_matches(pattern.casefold(), other) for other in covered):
+                # A pattern at least as long as the rule that names a covered layer could take over that layer.
+                if not any(len(pattern) >= longest and key_matches(pattern.casefold(), other) for other, longest in covered):
                     patterns.setdefault(pattern.casefold(), (pattern, set()))[1].add(layer.name())
         for pattern, names in patterns.values():
             # Layers sharing a pattern but named differently get a blank name: nothing is renamed until it is filled in.
